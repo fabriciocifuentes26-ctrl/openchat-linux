@@ -16,6 +16,7 @@
 # autostart entry (systemd user service or /etc/xdg/autostart).
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -336,6 +337,13 @@ def main():
         args.watch = False
 
     state = load_state()
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    lock_file = open(STATE_DIR / "updater.lock", "w")
+    try:
+        fcntl.flock(lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        log("another updater instance is already running; exiting")
+        return 0
     log(f"watching {args.version_url} every {args.interval:g}s (arch {architecture()})")
 
     failures = 0
