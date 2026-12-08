@@ -1,8 +1,8 @@
 {
-  "version": "2.0.0",
-  "released": "2026-12-07T18:00:00Z",
-  "notes": "OpenChat 2.0.0 for OpenChatOS and Linux. Flatpak is preferred; powerpc uses the tarball.",
-  "release_url": "https://github.com/fabriciocifuentes26-ctrl/openchat-linux/releases/download/v2.0.0",
+  "version": "2.0.1",
+  "released": "2026-12-07T19:00:00Z",
+  "notes": "OpenChat 2.0.1 for OpenChatOS and Linux. Exercises the 0.1 s auto-updater.",
+  "release_url": "https://github.com/fabriciocifuentes26-ctrl/openchat-linux/releases/download/v2.0.1",
   "assets": {
     "x86_64": {
       "flatpak": "OpenChat-x64.flatpak",
