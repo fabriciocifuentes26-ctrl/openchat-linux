@@ -1,0 +1,14 @@
+[Unit]
+Description=OpenChat automatic updater
+Documentation=https://github.com/fabriciocifuentes26-ctrl/openchat-linux
+After=graphical-session.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/openchat-updater --watch --interval 0.1
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

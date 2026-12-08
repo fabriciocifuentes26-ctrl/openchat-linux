@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<title>OpenChat</title>
+<link rel="icon" type="image/svg+xml" href="/assets/aistudio/openchat-icon.svg">
+<link rel="apple-touch-icon" href="/assets/aistudio/openchat-icon.svg">
+<style>
+:root{
+  --bg:#0b0d12;--panel:#13161d;--panel2:#1a1e28;--panel3:#222735;
+  --line:rgba(255,255,255,.07);--text:#e9ebf2;--muted:#8d95a9;
+  --accent:#7c5cff;--accent2:#4f8cff;--green:#3ddc97;--red:#ff5d73;
+  --grad:linear-gradient(135deg,#7c5cff,#4f8cff);
+  --r:20px;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{
+  background:radial-gradient(900px 520px at 8% -8%,rgba(124,92,255,.2),transparent 60%),
+             radial-gradient(800px 480px at 100% 110%,rgba(79,140,255,.16),transparent 60%),var(--bg);
+  color:var(--text);font:14px/1.45 Inter,"Segoe UI",system-ui,-apple-system,Roboto,sans-serif;
+  overflow:hidden;-webkit-font-smoothing:antialiased;
+}
+#root{height:100%;height:100dvh}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:0}
+input,textarea{font:inherit;color:inherit}
+svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:10px;border:3px solid transparent;background-clip:content-box}
+::-webkit-scrollbar-thumb:hover{background:rgba(255,255,255,.2);background-clip:content-box;border:3px solid transparent}
+
+/* ---------- layout (always fits the window) ---------- */
+.app{display:grid;grid-template-columns:76px 268px minmax(0,1fr) 252px;gap:10px;padding:10px;height:100%;min-height:0}
+.app.no-members{grid-template-columns:76px 268px minmax(0,1fr)}
+.app.no-members .mem{display:none}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 8px 30px rgba(0,0,0,.25)}
+
+/* rail */
+.rail{align-items:center;padding:12px 0;gap:10px;border-radius:26px}
+.rbtn{position:relative;width:48px;height:48px;border-radius:18px;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:var(--muted);transition:.18s}
+.rbtn:hover{border-radius:14px;color:var(--text);background:var(--panel3)}
+.rbtn.on{background:var(--grad);color:#fff;border-radius:14px;box-shadow:0 6px 18px rgba(124,92,255,.4)}
+.rsep{width:30px;height:2px;border-radius:2px;background:var(--line)}
+.badge{position:absolute;top:-4px;right:-4px;min-width:19px;height:19px;padding:0 5px;border-radius:10px;background:var(--red);color:#fff;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;border:3px solid var(--panel)}
+
+/* side */
+.ph{height:58px;flex:none;padding:0 18px;display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:15px;border-bottom:1px solid var(--line)}
+.ph span{color:var(--muted);font-weight:600;font-size:12px}
+.plist{flex:1;min-height:0;overflow-y:auto;padding:10px}
+.nav,.crow,.drow,.mrow{display:flex;align-items:center;gap:11px;width:100%;padding:8px 10px;border-radius:14px;color:var(--muted);text-align:left;transition:background .15s,color .15s}
+.nav{font-weight:600;padding:10px 12px}
+.nav:hover,.crow:hover,.drow:hover,.mrow:hover{background:var(--panel2);color:var(--text)}
+.nav.on,.crow.on,.drow.on{background:var(--panel3);color:var(--text)}
+.crow svg{width:18px;height:18px;opacity:.7}
+.nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
+.glabel{display:flex;align-items:center;justify-content:space-between;padding:16px 10px 6px;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);font-weight:700}
+.glabel button{width:24px;height:24px;border-radius:8px;display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.glabel button:hover{background:var(--panel3);color:var(--text)}
+.glabel svg{width:16px;height:16px}
+.empty{padding:22px 14px;color:var(--muted);text-align:center;font-size:13px}
+.me{flex:none;display:flex;align-items:center;gap:10px;padding:10px;margin:10px;border-radius:16px;background:var(--panel2)}
+.me .who{flex:1;min-width:0;line-height:1.25}
+.me .who b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.me .who small{color:var(--muted)}
+.ibtn{width:34px;height:34px;border-radius:12px;display:flex;align-items:center;justify-content:center;color:var(--muted);background:var(--panel3);transition:.15s}
+.ibtn:hover{color:var(--text);background:#2c3244}
+.ibtn.ok:hover{color:var(--green)}.ibtn.no:hover{color:var(--red)}
+
+/* avatars */
+.av{position:relative;flex:none;width:36px;height:36px;border-radius:14px;display:inline-flex;align-items:center;justify-content:center;font-weight:700;color:#fff;font-size:15px}
+.av img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.av.s32{width:32px;height:32px;border-radius:12px;font-size:13px}
+.av.s44{width:44px;height:44px;border-radius:16px;font-size:18px}
+.av.s88{width:88px;height:88px;border-radius:30px;font-size:34px}
+.dot{position:absolute;right:-3px;bottom:-3px;width:13px;height:13px;border-radius:50%;background:#5b6275;border:3px solid var(--panel)}
+.dot.on{background:var(--green)}
+
+/* main */
+.mh{height:58px;flex:none;display:flex;align-items:center;gap:12px;padding:0 18px;border-bottom:1px solid var(--line);font-weight:700;font-size:15px}
+.mh .hash{color:var(--muted);font-weight:500;font-size:20px}
+.mh small{color:var(--muted);font-weight:500;font-size:12px}
+.back{display:none;width:34px;height:34px;border-radius:12px;align-items:center;justify-content:center;background:var(--panel2)}
+.tabs{display:flex;gap:6px;align-items:center;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.tab{padding:7px 14px;border-radius:12px;color:var(--muted);font-weight:600;white-space:nowrap;display:flex;gap:7px;align-items:center}
+.tab:hover{background:var(--panel2);color:var(--text)}
+.tab.on{background:var(--panel3);color:var(--text)}
+.tab i{font-style:normal;background:var(--red);color:#fff;border-radius:9px;min-width:18px;height:18px;padding:0 5px;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.tab.add{background:var(--grad);color:#fff;margin-left:auto}
+.fbody{flex:1;min-height:0;overflow-y:auto;padding:12px 16px}
+.row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:16px;border:1px solid transparent}
+.row:hover{background:var(--panel2);border-color:var(--line)}
+.row .info{flex:1;min-width:0;line-height:1.3}
+.row .info b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .info small{color:var(--muted)}
+.row .acts{display:flex;gap:8px}
+.addbox{max-width:560px;margin:18px auto;padding:22px;border-radius:22px;background:var(--panel2);border:1px solid var(--line)}
+.addbox h2{margin:0 0 4px;font-size:18px}.addbox p{margin:0 0 16px;color:var(--muted)}
+.field{display:flex;gap:10px}
+.input{flex:1;min-width:0;height:46px;padding:0 16px;border-radius:15px;background:var(--bg);border:1px solid var(--line);outline:none;transition:border-color .15s}
+.input:focus{border-color:var(--accent)}
+.btn{height:46px;padding:0 20px;border-radius:15px;background:var(--grad);color:#fff;font-weight:700;box-shadow:0 6px 18px rgba(124,92,255,.3);transition:.15s;white-space:nowrap}
+.btn:hover{filter:brightness(1.1)}
+.btn.ghost{background:var(--panel3);box-shadow:none;color:var(--text)}
+.btn.red{background:rgba(255,93,115,.15);color:var(--red);box-shadow:none}
+.note{margin-top:12px;min-height:18px;font-size:13px;color:var(--muted)}.note.ok{color:var(--green)}.note.err{color:var(--red)}
+
+/* chat */
+.msgs{flex:1;min-height:0;overflow-y:auto;padding:12px 8px 6px}
+.msg{position:relative;display:flex;gap:12px;padding:2px 12px 2px 10px;border-radius:14px}
+.msg.first{margin-top:14px}
+.msg:hover{background:rgba(255,255,255,.03)}
+.gut{flex:none;width:36px;text-align:center;font-size:10px;color:transparent;line-height:21px;white-space:nowrap;overflow:hidden}
+.msg:hover .gut{color:var(--muted)}
+.mb{min-width:0;flex:1}
+.mhd{display:flex;align-items:baseline;gap:8px}
+.mhd b{font-weight:700}.mhd time{color:var(--muted);font-size:11px}
+.mtx{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.mtx a{color:var(--accent2)}
+.msg .del{position:absolute;right:10px;top:-6px;opacity:0;transition:.15s;width:30px;height:30px;border-radius:10px;background:var(--panel3);display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.msg .del svg{width:16px;height:16px}
+.msg:hover .del{opacity:1}.msg .del:hover{color:var(--red)}
+.start{padding:30px 18px 6px;color:var(--muted)}
+.start h3{margin:0 0 4px;color:var(--text);font-size:22px}
+.comp{flex:none;display:flex;align-items:flex-end;gap:10px;padding:10px 14px calc(14px + env(safe-area-inset-bottom,0px))}
+.comp textarea{flex:1;min-width:0;max-height:160px;resize:none;border:1px solid var(--line);background:var(--panel2);border-radius:18px;padding:12px 16px;outline:none;line-height:1.4;transition:border-color .15s}
+.comp textarea:focus{border-color:var(--accent)}
+.send{width:46px;height:46px;border-radius:16px;background:var(--grad);color:#fff;display:flex;align-items:center;justify-content:center;flex:none;box-shadow:0 6px 18px rgba(124,92,255,.3)}
+.send:hover{filter:brightness(1.1)}
+
+/* members */
+.mem .plist{padding:6px 10px 10px}
+.mrow{padding:6px 8px}.mrow.off{opacity:.5}.mrow.off:hover{opacity:1}
+
+/* modal / toast / auth */
+.ov{position:fixed;inset:0;background:rgba(5,6,10,.6);backdrop-filter:blur(6px);display:flex;align-items:center;justify-content:center;padding:16px;z-index:50;animation:fade .15s}
+.modal{width:min(420px,100%);max-height:100%;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:26px;padding:24px;box-shadow:0 24px 70px rgba(0,0,0,.5);animation:pop .18s}
+.modal h2{margin:0 0 14px;font-size:19px}
+.modal label{display:block;margin:12px 0 6px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.modal .btns{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}
+.prof{text-align:center}.prof .av{margin:4px auto 12px}
+.prof h2{margin:0}.prof p{margin:4px 0 16px;color:var(--muted)}
+.prof .btns{justify-content:center}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--panel3);border:1px solid var(--line);padding:11px 18px;border-radius:14px;z-index:60;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:pop .18s}
+.auth{height:100%;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto}
+.acard{width:min(400px,100%);background:var(--panel);border:1px solid var(--line);border-radius:30px;padding:30px;box-shadow:0 24px 70px rgba(0,0,0,.45)}
+.logo{width:56px;height:56px;border-radius:20px;background:var(--grad);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:26px;margin:0 auto 14px;box-shadow:0 10px 26px rgba(124,92,255,.4)}
+.acard h1{margin:0;text-align:center;font-size:24px}.acard .sub{text-align:center;color:var(--muted);margin:4px 0 20px}
+.seg{display:flex;background:var(--bg);border-radius:15px;padding:4px;margin-bottom:16px}
+.seg button{flex:1;height:38px;border-radius:12px;font-weight:700;color:var(--muted)}.seg button.on{background:var(--panel3);color:var(--text)}
+.acard .input{width:100%;margin-bottom:12px}.acard .btn{width:100%}
+@keyframes fade{from{opacity:0}}@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98)}}
+
+/* ---------- mobile: one pane at a time ---------- */
+@media (max-width:860px){
+  .app,.app.no-members{grid-template-columns:68px minmax(0,1fr);padding:8px;gap:8px}
+  .mem{display:none}
+  .app[data-pane=main] .rail,.app[data-pane=main] .side{display:none}
+  .app[data-pane=main]{grid-template-columns:minmax(0,1fr)}
+  .app[data-pane=list] .main{display:none}
+  .back{display:flex}
+  .rail{border-radius:22px}.rbtn{width:44px;height:44px}
+}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script>
+const I = {
+  chat:'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg>',
+  check:'<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  x:'<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  trash:'<svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12h10l1-12M9 7V4h6v3"/></svg>',
+  plus:'<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  hash:'<svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/></svg>',
+  out:'<svg viewBox="0 0 24 24"><path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9"/></svg>',
+  back:'<svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>',
+  send:'<svg viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-3-7-7-1z"/></svg>',
+  users:'<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .7 3.2 2.4 3.5 5.2"/></svg>'
+};
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const hue = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; };
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v){ try { localStorage.setItem(k, v); } catch {} },
+  del(k){ try { localStorage.removeItem(k); } catch {} }
+};
+const S = {
+  token: store.get('oc_token'), me: null,
+  view: 'friends', tab: 'online', pane: 'main',
+  channel: 'general', dm: null,
+  channels: [], members: [], fr: { friends: [], incoming: [], outgoing: [] },
+  sig: '', frSig: '', memSig: '', chSig: '', timer: null, tick: 0
+};
+
+async function api(path, opts = {}) {
+  try {
+    const r = await fetch(path, {
+      method: opts.method || 'GET',
+      headers: { 'Content-Type': 'application/json', ...(S.token ? { Authorization: 'Bearer ' + S.token } : {}) },
+      body: opts.body ? JSON.stringify(opts.body) : undefined
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.status === 401 && S.token && !path.startsWith('/api/auth/')) { logout(true); }
+    return j;
+  } catch { return { success: false, message: 'Network error.' }; }
+}
+function toast(msg) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
+}
+function modal(html) {
+  const ov = document.createElement('div'); ov.className = 'ov';
+  ov.innerHTML = `<div class="modal">${html}</div>`;
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+  document.addEventListener('keydown', onKey);
+  document.body.appendChild(ov);
+  ov.close = close;
+  ov.addEventListener('click', e => { if (e.target.closest('[data-close]')) close(); });
+  return ov;
+}
+function av(u, size = '', dot = false) {
+  const real = u.avatar && !u.avatar.includes('photo-1535713875002');
+  const img = real ? `<img src="${esc(u.avatar)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : '';
+  return `<span class="av ${size}" style="background:hsl(${hue(u.username)} 52% 44%)">${esc((u.username || '?')[0].toUpperCase())}${img}${dot ? `<i class="dot ${u.online ? 'on' : ''}"></i>` : ''}</span>`;
+}
+function fmt(ts) {
+  const d = new Date(ts), n = new Date();
+  const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return d.toDateString() === n.toDateString() ? t : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' + t;
+}
+const linkify = s => esc(s).replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+const userById = id => S.members.find(m => m.id === id) || [...S.fr.friends, ...S.fr.incoming, ...S.fr.outgoing].find(m => m.id === id);
+const friendById = id => S.fr.friends.find(f => f.id === id);
+
+/* ---------------- auth ---------------- */
+function authScreen(mode = 'login') {
+  $('#root').innerHTML = `<div class="auth"><div class="acard">
+    <div class="logo">O</div><h1>OpenChat</h1><div class="sub">Friends and servers, simply.</div>
+    <div class="seg"><button data-m="login" class="${mode === 'login' ? 'on' : ''}">Log in</button><button data-m="register" class="${mode === 'register' ? 'on' : ''}">Sign up</button></div>
+    <input class="input" id="au" placeholder="Username" autocomplete="username" maxlength="32">
+    <input class="input" id="ap" type="password" placeholder="Password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}">
+    <button class="btn" id="ago">${mode === 'login' ? 'Log in' : 'Create account'}</button>
+    <div class="note" id="aerr"></div></div></div>`;
+  $('.seg').onclick = e => { const b = e.target.closest('[data-m]'); if (b) authScreen(b.dataset.m); };
+  const go = async () => {
+    const username = $('#au').value.trim(), password = $('#ap').value;
+    const j = await api('/api/auth/' + (mode === 'login' ? 'login' : 'register'), { method: 'POST', body: { username, password } });
+    if (!j.success) { $('#aerr').className = 'note err'; $('#aerr').textContent = j.message || 'Something went wrong.'; return; }
+    S.token = j.token; S.me = j.user; store.set('oc_token', j.token); start();
+  };
+  $('#ago').onclick = go;
+  $('#ap').onkeydown = $('#au').onkeydown = e => { if (e.key === 'Enter') go(); };
+  $('#au').focus();
+}
+function logout(silent) {
+  if (!silent && S.token) api('/api/auth/logout', { method: 'POST' });
+  clearInterval(S.timer); S.token = null; S.me = null; store.del('oc_token');
+  Object.assign(S, { view: 'friends', tab: 'online', dm: null, sig: '', frSig: '', memSig: '', chSig: '' });
+  authScreen();
+}
+
+/* ---------------- shell ---------------- */
+async function start() {
+  $('#root').innerHTML = `<div class="app" id="app"><nav class="rail panel" id="rail"></nav><aside class="side panel" id="side"></aside><main class="main panel" id="main"></main><aside class="mem panel" id="mem"></aside></div>`;
+  S.pane = 'list'; // on phones, start on the list pane so the server/home buttons are reachable
+  await Promise.all([loadChannels(), loadMembers(), loadFriends()]);
+  setView('friends');
+  clearInterval(S.timer);
+  S.timer = setInterval(poll, 2500);
+}
+function layout() {
+  const app = $('#app'); if (!app) return;
+  app.classList.toggle('no-members', S.view !== 'server');
+  app.dataset.pane = S.pane;
+}
+function setView(view, opts = {}) {
+  S.view = view; S.sig = '';
+  if (opts.channel) S.channel = opts.channel;
+  if (opts.dm !== undefined) S.dm = opts.dm;
+  if (opts.pane) S.pane = opts.pane;
+  layout(); renderRail(); renderSide(); renderMain(); renderMembers();
+}
+
+function renderRail() {
+  const inc = S.fr.incoming.length;
+  $('#rail').innerHTML = `
+    <button class="rbtn ${S.view !== 'server' ? 'on' : ''}" data-act="home" title="Friends">${I.users}${inc ? `<span class="badge">${inc}</span>` : ''}</button>
+    <div class="rsep"></div>
+    <button class="rbtn ${S.view === 'server' ? 'on' : ''}" data-act="server" title="OpenChat server">O</button>`;
+}
+function userPanel() {
+  const me = S.me;
+  return `<div class="me">${av({ ...me, online: true }, '', true)}<div class="who"><b>${esc(me.username)}</b><small>#${esc(me.discriminator || '0000')}</small></div><button class="ibtn no" data-act="logout" title="Log out">${I.out}</button></div>`;
+}
+function renderSide() {
+  const el = $('#side');
+  if (S.view === 'server') {
+    const groups = [];
+    for (const c of S.channels) {
+      let g = groups.find(x => x.cat === c.cat);
+      if (!g) groups.push(g = { cat: c.cat, list: [] });
+      g.list.push(c);
+    }
+    el.innerHTML = `<div class="ph">OpenChat<button class="ibtn" data-act="addchan" title="New channel">${I.plus}</button></div>
+      <div class="plist">${groups.map(g => `<div class="glabel">${esc(g.cat)}</div>` + g.list.map(c =>
+        `<button class="crow ${c.id === S.channel ? 'on' : ''}" data-act="chan" data-id="${esc(c.id)}">${I.hash}<span class="nm">${esc(c.name)}</span></button>`).join('')).join('')}</div>${userPanel()}`;
+  } else {
+    const list = [...S.fr.friends].sort((a, b) => (b.online - a.online) || a.username.localeCompare(b.username));
+    el.innerHTML = `<div class="ph">Home</div>
+      <div class="plist">
+        <button class="nav ${S.view === 'friends' ? 'on' : ''}" data-act="home">${I.users}<span class="nm">Friends</span></button>
+        <div class="glabel">Direct messages</div>
+        ${list.length ? list.map(f => `<button class="drow ${S.view === 'dm' && S.dm === f.id ? 'on' : ''}" data-act="dm" data-id="${esc(f.id)}">${av(f, 's32', true)}<span class="nm">${esc(f.username)}</span></button>`).join('')
+          : '<div class="empty">No friends yet.<br>Add someone to start chatting.</div>'}
+      </div>${userPanel()}`;
+  }
+}
+function renderMembers() {
+  const el = $('#mem'); if (!el) return;
+  if (S.view !== 'server') { el.innerHTML = ''; return; }
+  const on = S.members.filter(m => m.online), off = S.members.filter(m => !m.online);
+  const grp = (t, l) => l.length ? `<div class="glabel">${t} — ${l.length}</div>` + l.map(m =>
+    `<button class="mrow ${m.online ? '' : 'off'}" data-act="profile" data-id="${esc(m.id)}">${av(m, 's32', true)}<span class="nm">${esc(m.username)}</span></button>`).join('') : '';
+  el.innerHTML = `<div class="ph">Members<span>${S.members.length}</span></div><div class="plist">${grp('Online', on)}${grp('Offline', off)}</div>`;
+}
+function renderMain() {
+  if (S.view === 'friends') friendsMain(); else chatMain();
+}
+
+/* ---------------- friends page ---------------- */
+function friendsMain() {
+  const inc = S.fr.incoming.length;
+  const tab = (id, label, n) => `<button class="tab ${S.tab === id ? 'on' : ''}" data-act="tab" data-id="${id}">${label}${n ? `<i>${n}</i>` : ''}</button>`;
+  $('#main').innerHTML = `<div class="mh"><button class="back" data-act="back">${I.back}</button>
+    <div class="tabs">${tab('online', 'Online')}${tab('all', 'All')}${tab('pending', 'Pending', inc)}<button class="tab add" data-act="tab" data-id="add">Add friend</button></div></div>
+    <div class="fbody" id="fbody"></div>`;
+  fillFriends(true);
+}
+function fRow(u, acts) {
+  return `<div class="row">${av(u, 's44', true)}<div class="info"><b>${esc(u.username)}</b><small>#${esc(u.discriminator)} · ${u.online ? 'Online' : 'Offline'}</small></div><div class="acts">${acts}</div></div>`;
+}
+function fillFriends(rebuild) {
+  const b = $('#fbody'); if (!b) return;
+  if (S.tab === 'add') {
+    if (!rebuild && $('#afin')) return;
+    b.innerHTML = `<div class="addbox"><h2>Add a friend</h2><p>Type their username, or username#1234 if you know it.</p>
+      <div class="field"><input class="input" id="afin" placeholder="Username" maxlength="40" autocomplete="off"><button class="btn" data-act="addfriend">Send request</button></div>
+      <div class="note" id="afnote"></div></div>`;
+    $('#afin').onkeydown = e => { if (e.key === 'Enter') addFriend(); };
+    return;
+  }
+  const msgBtn = u => `<button class="ibtn" data-act="dm" data-id="${esc(u.id)}" title="Message">${I.chat}</button>`;
+  const rmBtn = u => `<button class="ibtn no" data-act="remove" data-id="${esc(u.id)}" title="Remove">${I.x}</button>`;
+  let html = '';
+  if (S.tab === 'pending') {
+    const { incoming: i, outgoing: o } = S.fr;
+    if (i.length) html += `<div class="glabel">Incoming — ${i.length}</div>` + i.map(u => fRow(u,
+      `<button class="ibtn ok" data-act="accept" data-id="${esc(u.id)}" title="Accept">${I.check}</button><button class="ibtn no" data-act="decline" data-id="${esc(u.id)}" title="Decline">${I.x}</button>`)).join('');
+    if (o.length) html += `<div class="glabel">Outgoing — ${o.length}</div>` + o.map(u => fRow(u,
+      `<button class="ibtn no" data-act="decline" data-id="${esc(u.id)}" title="Cancel request">${I.x}</button>`)).join('');
+    if (!html) html = '<div class="empty">No pending requests.</div>';
+  } else {
+    const all = S.tab === 'online' ? S.fr.friends.filter(f => f.online) : S.fr.friends;
+    const sorted = [...all].sort((a, b) => (b.online - a.online) || a.username.localeCompare(b.username));
+    html = sorted.length ? `<div class="glabel">${S.tab === 'online' ? 'Online' : 'All friends'} — ${sorted.length}</div>` + sorted.map(u => fRow(u, msgBtn(u) + rmBtn(u))).join('')
+      : `<div class="empty">${S.tab === 'online' ? 'Nobody is online right now.' : 'No friends yet — hit “Add friend”.'}</div>`;
+  }
+  b.innerHTML = html;
+}
+async function addFriend() {
+  const inp = $('#afin'), note = $('#afnote'); if (!inp) return;
+  const name = inp.value.trim(); if (!name) return;
+  const j = await api('/api/friends/request', { method: 'POST', body: { username: name } });
+  note.className = 'note ' + (j.success ? 'ok' : 'err'); note.textContent = j.message || (j.success ? 'Sent!' : 'Failed.');
+  if (j.success) inp.value = '';
+  loadFriends(true);
+}
+
+/* ---------------- chat ---------------- */
+const chatKey = () => S.view === 'server' ? 's:' + S.channel : 'd:' + S.dm;
+function chatMain() {
+  let head;
+  if (S.view === 'server') head = `<span class="hash">#</span><span>${esc(S.channel)}</span>`;
+  else {
+    const f = friendById(S.dm);
+    if (!f) { S.view = 'friends'; return setView('friends'); }
+    head = `${av(f, 's32', true)}<div><div>${esc(f.username)}</div><small>${f.online ? 'Online' : 'Offline'}</small></div>`;
+  }
+  const ph = S.view === 'server' ? 'Message #' + S.channel : 'Message ' + (friendById(S.dm)?.username || '');
+  $('#main').innerHTML = `<div class="mh"><button class="back" data-act="back">${I.back}</button>${head}</div>
+    <div class="msgs" id="msgs"></div>
+    <div class="comp"><textarea id="inp" rows="1" maxlength="2000" placeholder="${esc(ph)}"></textarea><button class="send" id="send" title="Send">${I.send}</button></div>`;
+  const inp = $('#inp');
+  inp.oninput = () => { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 160) + 'px'; };
+  inp.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMsg(); } };
+  $('#send').onclick = sendMsg;
+  if (matchMedia('(min-width:861px)').matches) inp.focus();
+  loadMessages(true);
+}
+async function loadMessages(force) {
+  if (S.view === 'friends') return;
+  const key = chatKey();
+  const url = S.view === 'server' ? '/api/chat/messages?channel=' + encodeURIComponent(S.channel) : '/api/dm/messages?with=' + encodeURIComponent(S.dm);
+  const j = await api(url);
+  if (!j.success || key !== chatKey()) return;
+  const list = j.messages, sig = key + '|' + list.length + '|' + (list.at(-1)?.id || '');
+  if (!force && sig === S.sig) return;
+  S.sig = sig; renderMessages(list, force);
+}
+function renderMessages(list, force) {
+  const el = $('#msgs'); if (!el) return;
+  const near = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+  let html = '', prev = null;
+  if (!list.length) {
+    html = S.view === 'server'
+      ? `<div class="start"><h3>Welcome to #${esc(S.channel)}</h3>This is the start of the channel. Say hi!</div>`
+      : `<div class="start"><h3>${esc(friendById(S.dm)?.username || '')}</h3>This is the start of your conversation.</div>`;
+  }
+  for (const m of list) {
+    const first = !prev || prev.author.id !== m.author.id || m.ts - prev.ts > 5 * 60 * 1000;
+    const u = { ...m.author, ...(userById(m.author.id) || {}) };
+    const mine = m.author.id === S.me.id;
+    html += `<div class="msg ${first ? 'first' : ''}">${first ? av(u) : `<span class="gut">${new Date(m.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '')}</span>`}
+      <div class="mb">${first ? `<div class="mhd"><b>${esc(m.author.username)}</b><time>${fmt(m.ts)}</time></div>` : ''}<div class="mtx">${linkify(m.content)}</div></div>
+      ${mine ? `<button class="del" data-act="del" data-id="${esc(m.id)}" title="Delete">${I.trash}</button>` : ''}</div>`;
+    prev = m;
+  }
+  el.innerHTML = html;
+  if (near || force) el.scrollTop = el.scrollHeight;
+}
+async function sendMsg() {
+  const inp = $('#inp'); if (!inp) return;
+  const content = inp.value.trim(); if (!content) return;
+  inp.value = ''; inp.style.height = 'auto';
+  const j = S.view === 'server'
+    ? await api('/api/chat/messages', { method: 'POST', body: { channel: S.channel, content } })
+    : await api('/api/dm/messages', { method: 'POST', body: { to: S.dm, content } });
+  if (!j.success) { toast(j.message || 'Could not send.'); inp.value = content; return; }
+  loadMessages(true);
+}
+
+/* ---------------- data ---------------- */
+async function loadChannels() {
+  const j = await api('/api/chat/channels'); if (!j.success) return;
+  const sig = JSON.stringify(j.channels); if (sig === S.chSig) return;
+  S.chSig = sig; S.channels = j.channels;
+  if (!S.channels.some(c => c.id === S.channel) && S.channels[0]) S.channel = S.channels[0].id;
+  if ($('#side') && S.view === 'server') renderSide();
+}
+async function loadMembers() {
+  const j = await api('/api/chat/members'); if (!j.success) return;
+  const sig = JSON.stringify(j.members); if (sig === S.memSig) return;
+  S.memSig = sig; S.members = j.members; renderMembers();
+}
+async function loadFriends(force) {
+  const j = await api('/api/friends'); if (!j.success) return;
+  const fr = { friends: j.friends, incoming: j.incoming, outgoing: j.outgoing };
+  const sig = JSON.stringify(fr); if (sig === S.frSig && !force) return;
+  S.frSig = sig; S.fr = fr;
+  if (!$('#app')) return;
+  renderRail(); renderSide();
+  if (S.view === 'friends') {
+    if ($('.tabs')) { friendsMainHeaderOnly(); fillFriends(false); }
+  } else if (S.view === 'dm' && !friendById(S.dm)) setView('friends');
+}
+function friendsMainHeaderOnly() {
+  const inc = S.fr.incoming.length, p = $('.tab[data-id="pending"]'); if (!p) return;
+  p.innerHTML = 'Pending' + (inc ? `<i>${inc}</i>` : '');
+}
+function poll() {
+  if (!S.token || !S.me || !$('#app')) return;
+  S.tick++;
+  if (S.view !== 'friends') loadMessages(false);
+  if (S.tick % 2 === 0) { loadFriends(); loadMembers(); }
+  if (S.tick % 6 === 0) loadChannels();
+}
+
+/* ---------------- actions ---------------- */
+function profile(id) {
+  const u = userById(id); if (!u) return;
+  const mine = u.id === S.me.id;
+  const isF = !!friendById(id), out = S.fr.outgoing.some(x => x.id === id), inc = S.fr.incoming.some(x => x.id === id);
+  let btns = '';
+  if (!mine) {
+    if (isF) btns = `<button class="btn" data-act="dm" data-id="${esc(id)}" data-close>Message</button><button class="btn red" data-act="remove" data-id="${esc(id)}" data-close>Remove friend</button>`;
+    else if (inc) btns = `<button class="btn" data-act="accept" data-id="${esc(id)}" data-close>Accept request</button>`;
+    else if (out) btns = `<button class="btn ghost" data-act="decline" data-id="${esc(id)}" data-close>Cancel request</button>`;
+    else btns = `<button class="btn" data-act="quickadd" data-id="${esc(id)}" data-close>Add friend</button>`;
+  }
+  modal(`<div class="prof">${av(u, 's88', true)}<h2>${esc(u.username)}</h2><p>#${esc(u.discriminator)} · ${u.online ? 'Online' : 'Offline'}</p><div class="btns">${btns}<button class="btn ghost" data-close>Close</button></div></div>`);
+}
+function addChannelModal() {
+  const cats = [...new Set(S.channels.map(c => c.cat))];
+  const m = modal(`<h2>New channel</h2><label>Channel name</label><input class="input" id="ncn" style="width:100%" placeholder="new-channel" maxlength="32">
+    <label>Category</label><input class="input" id="ncc" style="width:100%" list="cats" value="${esc(cats[0] || 'Text Channels')}" maxlength="40"><datalist id="cats">${cats.map(c => `<option value="${esc(c)}">`).join('')}</datalist>
+    <div class="note err" id="ncerr"></div><div class="btns"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="ncgo">Create</button></div>`);
+  const go = async () => {
+    const j = await api('/api/chat/channels', { method: 'POST', body: { name: $('#ncn', m).value, cat: $('#ncc', m).value } });
+    if (!j.success) { $('#ncerr', m).textContent = j.message || 'Could not create channel.'; return; }
+    m.close(); await loadChannels(); setView('server', { channel: j.id, pane: 'main' });
+  };
+  $('#ncgo', m).onclick = go; $('#ncn', m).onkeydown = e => { if (e.key === 'Enter') go(); };
+  $('#ncn', m).focus();
+}
+
+document.addEventListener('click', async e => {
+  const t = e.target.closest('[data-act]'); if (!t) return;
+  const act = t.dataset.act, id = t.dataset.id;
+  switch (act) {
+    case 'home': setView('friends', { pane: 'main' }); break;
+    case 'server': setView('server', { pane: 'list' }); break;
+    case 'chan': setView('server', { channel: id, pane: 'main' }); break;
+    case 'dm': setView('dm', { dm: id, pane: 'main' }); break;
+    case 'back': S.pane = 'list'; layout(); break;
+    case 'tab': S.tab = id; friendsMain(); break;
+    case 'addfriend': addFriend(); break;
+    case 'addchan': addChannelModal(); break;
+    case 'logout': logout(); break;
+    case 'profile': profile(id); break;
+    case 'accept': { const j = await api('/api/friends/accept', { method: 'POST', body: { id } }); if (!j.success) toast(j.message); await loadFriends(true); break; }
+    case 'decline': await api('/api/friends/' + encodeURIComponent(id), { method: 'DELETE' }); await loadFriends(true); break;
+    case 'remove': {
+      const f = friendById(id);
+      if (!confirm('Remove ' + (f ? f.username : 'this friend') + ' from your friends?')) break;
+      await api('/api/friends/' + encodeURIComponent(id), { method: 'DELETE' }); await loadFriends(true); break;
+    }
+    case 'quickadd': {
+      const u = userById(id); if (!u) break;
+      const j = await api('/api/friends/request', { method: 'POST', body: { username: u.username + '#' + u.discriminator } });
+      toast(j.message || (j.success ? 'Request sent.' : 'Failed.')); loadFriends(true); break;
+    }
+    case 'del': {
+      const url = S.view === 'server'
+        ? `/api/chat/messages/${encodeURIComponent(id)}?channel=${encodeURIComponent(S.channel)}`
+        : `/api/dm/messages/${encodeURIComponent(id)}?with=${encodeURIComponent(S.dm)}`;
+      await api(url, { method: 'DELETE' }); loadMessages(true); break;
+    }
+  }
+});
+
+/* ---------------- boot ---------------- */
+(async function boot() {
+  if (!S.token) return authScreen();
+  const j = await api('/api/auth/me');
+  if (j.success) { S.me = j.user; start(); } else { S.token = null; store.del('oc_token'); authScreen(); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,59 @@
+name: Release OpenChat (all architectures)
+
+# Every architecture's build artifact is published to a GitHub Release.
+# Push a tag such as `v2.0.1`, or run the workflow manually with a version.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without the leading v (for example 2.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Collect every architecture
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          # x64 / x86_64 (same binaries, both names published)
+          cp build/x64/OpenChat-* release/
+          cp build/x86_64/OpenChat-* release/
+          # arm64
+          cp build/arm64/OpenChat-* release/
+          # powerpc (no AppImage / Flatpak upstream)
+          cp build/powerpc/OpenChat-* release/
+          # updater manifest and checksums
+          cp version.json release/
+          ( cd release && sha256sum OpenChat-* version.json > SHA256SUMS.txt )
+
+      - name: Create the GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', inputs.version) }}
+          name: OpenChat ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('v{0}', inputs.version) }}
+          generate_release_notes: true
+          body: |
+            OpenChat desktop builds for every supported architecture.
+
+            - `OpenChat-x64.flatpak` — x86_64 Flatpak (used by the auto-updater on OpenChatOS)
+            - `OpenChat-arm64.flatpak` — AArch64 Flatpak
+            - `OpenChat-x64.rpm` / `OpenChat-arm64.rpm` / `OpenChat-powerpc.rpm`
+            - `OpenChat-x64.deb` / `OpenChat-arm64.deb` / `OpenChat-powerpc.deb`
+            - `OpenChat-linux-powerpc.tar.gz` — PowerPC (no Flatpak runtime)
+            - Windows installers and portable zips
+            - `version.json` — manifest watched by the OpenChat auto-updater
+          files: release/*
+          fail_on_unmatched_files: true

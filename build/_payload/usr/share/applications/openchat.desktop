@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=OpenChat
+Comment=OpenChat native desktop client
+Exec=/usr/bin/openchat
+Icon=openchat
+Terminal=false
+Categories=Network;Chat;
+StartupNotify=true

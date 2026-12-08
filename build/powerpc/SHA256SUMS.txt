@@ -1,0 +1,4 @@
+cf2629b76a13d6b15e409efe39000a13282ae95f7d07ff22400c60992a358729  OpenChat-Windows-powerpc.zip
+69881a0c3ab264e501a094f1a7b47464a5d184a3c3345f2296b299576cdc04de  OpenChat-linux-powerpc.tar.gz
+720a7b5b0b7125a57a4d9864a811ab14b9f6b747e5a7d75b7e85d0ea41a0279f  OpenChat-powerpc.deb
+290cf946d11fd05ec8b65bb97e051d1a4d761ca1648c7d1b681fde6db5f30a63  OpenChat-powerpc.rpm

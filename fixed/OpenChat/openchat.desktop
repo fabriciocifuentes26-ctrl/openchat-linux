@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenChat
+Comment=OpenChat native desktop client
+Exec=openchat
+Icon=openchat
+Terminal=false
+Categories=Network;Chat;
+StartupNotify=true
+StartupWMClass=OpenChat

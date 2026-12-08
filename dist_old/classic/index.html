@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenChat</title>
+<style>
+:root{--rail:#1e1f22;--side:#2b2d31;--chat:#313338;--input:#383a40;--hover:#35373c;--text:#dbdee1;--mute:#949ba4;--brand:#5865f2;--brand2:#4752c4;--red:#f23f43;--green:#23a559}
+*{box-sizing:border-box}html,body{height:100%;margin:0;overflow:hidden}#root{height:100%}
+body{background:var(--rail);color:var(--text);font:15px/1.4 "gg sans","Noto Sans","Segoe UI",Helvetica,Arial,sans-serif}
+button,input{font:inherit;color:inherit}
+.auth{height:100%;overflow-y:auto;display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(circle at 20% 20%,#7983f5 0,#5865f2 35%,#3c45a5 100%)}
+.card{background:var(--chat);width:100%;max-width:480px;padding:32px;border-radius:5px;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+.card h1{margin:0 0 8px;text-align:center;font-size:24px;font-weight:600;color:#f2f3f5}
+.card .sub{text-align:center;color:var(--mute);margin:0 0 20px}
+.card label{display:block;font-size:12px;font-weight:700;letter-spacing:.02em;text-transform:uppercase;color:var(--mute);margin:16px 0 8px}
+.card label i{color:var(--red);font-style:normal}.card label.err{color:var(--red)}
+.card input{width:100%;height:40px;padding:10px;border:0;border-radius:3px;background:var(--rail);outline:0}
+.card input:focus{outline:2px solid var(--brand)}
+.btn{width:100%;height:44px;margin-top:20px;border:0;border-radius:3px;background:var(--brand);color:#fff;font-weight:500;cursor:pointer}
+.btn:hover{background:var(--brand2)}.btn:disabled{opacity:.5;cursor:default}
+.alt{margin-top:8px;font-size:14px;color:var(--mute)}.alt a{color:#00a8fc;cursor:pointer}.alt a:hover{text-decoration:underline}
+.app{display:flex;height:100vh;height:100dvh;width:100%}
+.rail{width:72px;background:var(--rail);padding:12px 0;display:flex;flex-direction:column;align-items:center;gap:8px;flex-shrink:0}
+.srv{width:48px;height:48px;border-radius:50%;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;position:relative;cursor:pointer;transition:border-radius .15s}
+.srv:hover,.srv.on{border-radius:16px}
+.srv.on:before{content:"";position:absolute;left:-12px;width:8px;height:40px;border-radius:0 4px 4px 0;background:#fff}
+.sep{width:32px;height:2px;background:var(--hover);border-radius:1px}
+.side{width:240px;background:var(--side);display:flex;flex-direction:column;flex-shrink:0}
+.sh{height:48px;padding:0 16px;display:flex;align-items:center;font-weight:600;color:#f2f3f5;box-shadow:0 1px 0 rgba(0,0,0,.25)}
+.chs{flex:1;overflow-y:auto;padding:8px}
+.cat{display:flex;justify-content:space-between;align-items:center;margin:16px 4px 4px 6px;font-size:12px;font-weight:600;text-transform:uppercase;color:var(--mute)}
+.cat b{cursor:pointer;font-size:18px;font-weight:400;line-height:1}.cat b:hover{color:#fff}
+.ch{display:flex;gap:6px;align-items:center;padding:6px 8px;border-radius:4px;color:var(--mute);cursor:pointer;margin-bottom:2px}
+.ch:hover{background:var(--hover);color:var(--text)}.ch.on{background:#404249;color:#fff}
+.ch span{font-size:20px;line-height:1;color:#80848e}
+.me{height:52px;background:#232428;display:flex;align-items:center;gap:8px;padding:0 8px}
+.me .n{flex:1;min-width:0;font-size:14px;font-weight:600;color:#fff;line-height:1.2}
+.me .n small{display:block;font-weight:400;font-size:12px;color:var(--mute)}
+.ib{background:0;border:0;border-radius:4px;padding:6px 8px;cursor:pointer;color:var(--mute)}.ib:hover{background:var(--hover);color:#fff}
+.main{flex:1;min-width:0;display:flex;flex-direction:column;background:var(--chat)}
+.top{height:48px;padding:0 16px;display:flex;align-items:center;gap:8px;font-weight:600;color:#f2f3f5;box-shadow:0 1px 0 rgba(0,0,0,.25);flex-shrink:0}
+.top span{color:#80848e;font-size:24px}
+.body{flex:1;display:flex;min-height:0}
+.col{flex:1;min-width:0;display:flex;flex-direction:column}
+.msgs{flex:1;overflow-y:auto;padding:16px 0}
+.empty{padding:0 16px 16px}.empty h2{margin:0 0 8px;font-size:30px;color:#fff}.empty p{margin:0;color:var(--mute)}
+.m{position:relative;padding:2px 16px 2px 72px}.m:hover{background:#2e3035}
+.m.first{margin-top:16px;padding-top:2px}
+.m .av{position:absolute;left:16px;top:4px}
+.m .t{font-size:11px;color:var(--mute);position:absolute;left:16px;width:40px;text-align:right;top:6px;display:none}
+.m:not(.first):hover .t{display:block}
+.m .h b{color:#fff;font-weight:500;margin-right:8px}.m .h small{color:var(--mute);font-size:12px}
+.m .c{white-space:pre-wrap;word-break:break-word}
+.m .x{position:absolute;right:16px;top:-12px;display:none;background:var(--side);border:1px solid #232428;border-radius:4px;cursor:pointer;padding:2px 8px;color:var(--red)}
+.m:hover .x{display:block}
+.av{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:700;color:#fff;flex-shrink:0;position:relative}
+.av.s{width:32px;height:32px;font-size:13px}
+.av.on:after,.av.s.on:after{content:"";position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;background:var(--green);border:3px solid var(--side);box-sizing:content-box}
+.box{margin:0 16px 24px;background:var(--input);border-radius:8px;display:flex}
+.box input{flex:1;background:0;border:0;outline:0;padding:11px 16px;min-width:0}
+.mem{width:240px;background:var(--side);overflow-y:auto;padding:8px;flex-shrink:0}
+.mem h4{margin:16px 8px 4px;font-size:12px;text-transform:uppercase;color:var(--mute)}
+.mi{display:flex;align-items:center;gap:12px;padding:6px 8px;border-radius:4px}.mi:hover{background:var(--hover)}
+.mi.off{opacity:.45}.mi .av{background-image:none}
+.card{animation:pop .35s cubic-bezier(.2,.9,.3,1.2)}
+.card.shake{animation:shake .35s}
+.btn,.srv,.ch,.ib,.mi,.m .x{transition:background .15s,transform .12s,color .15s,border-radius .18s,opacity .15s}
+.btn:active:not(:disabled){transform:scale(.97)}.ib:active{transform:scale(.9)}.srv:active{transform:translateY(1px)}
+.ch:hover{transform:translateX(2px)}
+.card input,.box{transition:box-shadow .15s}.box:focus-within{box-shadow:0 0 0 2px var(--brand)}
+.msgs{animation:fade .25s ease-out}
+.m.new{animation:msgin .22s ease-out,flash 1.4s ease-out}
+.m .x{opacity:0;display:block;pointer-events:none}.m:hover .x{opacity:1;pointer-events:auto}
+.srv.on:before{animation:grow .25s ease-out}
+@keyframes pop{from{opacity:0;transform:translateY(16px) scale(.96)}to{opacity:1;transform:none}}
+@keyframes shake{0%,100%{transform:none}20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@keyframes msgin{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes flash{from{background:rgba(88,101,242,.18)}to{background:transparent}}
+@keyframes grow{from{height:0}to{height:40px}}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+@media(max-width:900px){.mem{display:none}}
+@media(max-width:640px){.side{display:none}.rail{width:56px}}
+</style></head><body><div id="root"></div>
+<script>
+const $=s=>document.querySelector(s),root=$('#root');
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let token=localStorage.getItem('openchat_token'),me=null,chan=null,channels=[],members=[],sig='',timers=[],shown=null,shownChan=null;
+async function api(p,o={}){const r=await fetch(p,{...o,headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})}});let d=null;try{d=await r.json()}catch{}return{ok:r.ok,status:r.status,d}}
+const hue=s=>[...String(s)].reduce((a,c)=>a*31+c.charCodeAt(0)|0,7)%360;
+const av=(u,cls='',on)=>`<div class="av ${cls} ${on?'on':''}" style="background:hsl(${hue(u.username)} 45% 42%)">${esc((u.username||'?')[0].toUpperCase())}</div>`;
+const fmt=ts=>{const d=new Date(ts),t=d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return d.toDateString()==new Date().toDateString()?'Today at '+t:d.toLocaleDateString()+' '+t};
+
+function auth(mode='login',err=''){
+  const login=mode=='login';
+  root.innerHTML=`<div class="auth"><form class="card ${err?'shake':''}" id="f"><h1>${login?'Welcome back!':'Create an account'}</h1>
+  <p class="sub">${login?"We're so excited to see you again!":'Join OpenChat in seconds.'}</p>
+  <label class="${err?'err':''}">Username <i>*</i>${err?' - <span style="text-transform:none;font-style:italic">'+esc(err)+'</span>':''}</label>
+  <input id="u" autocomplete="username" autofocus>
+  <label class="${err?'err':''}">Password <i>*</i></label>
+  <input id="p" type="password" autocomplete="${login?'current-password':'new-password'}">
+  ${login?'':'<label>Confirm password <i>*</i></label><input id="p2" type="password" autocomplete="new-password">'}
+  <button class="btn" id="go">${login?'Log In':'Continue'}</button>
+  <div class="alt">${login?'Need an account? <a id="sw">Register</a>':'<a id="sw">Already have an account?</a>'}</div></form></div>`;
+  $('#sw').onclick=()=>auth(login?'register':'login');
+  $('#f').onsubmit=async e=>{e.preventDefault();const u=$('#u').value.trim(),p=$('#p').value;
+    if(!login&&p!==$('#p2').value)return auth(mode,'Passwords do not match.');
+    $('#go').disabled=true;
+    const {ok,d}=await api('/api/auth/'+(login?'login':'register'),{method:'POST',body:JSON.stringify({username:u,password:p})});
+    if(!ok||!d?.success)return auth(mode,d?.message||'Something went wrong. Try again.');
+    token=d.token;localStorage.setItem('openchat_token',token);me=d.user;start()};
+}
+function logout(){api('/api/auth/logout',{method:'POST',body:'{}'});localStorage.removeItem('openchat_token');token=null;me=null;timers.forEach(clearInterval);timers=[];sig='';auth()}
+
+async function start(){
+  const r=await api('/api/chat/channels');
+  if(!r.ok){return logout()}
+  channels=r.d.channels;chan=chan&&channels.find(c=>c.id==chan.id)||channels[0];
+  shell();loadMsgs(true);loadMembers();
+  timers.push(setInterval(loadMsgs,2000),setInterval(loadMembers,10000));
+}
+function shell(){
+  const cats=[...new Set(channels.map(c=>c.cat))];
+  root.innerHTML=`<div class="app"><div class="rail"><div class="srv on" title="OpenChat">OC</div><div class="sep"></div></div>
+  <div class="side"><div class="sh">OpenChat</div><div class="chs">${cats.map(k=>`<div class="cat">${esc(k)}<b data-add="${esc(k)}" title="Create channel">+</b></div>`+channels.filter(c=>c.cat==k).map(c=>`<div class="ch ${c.id==chan.id?'on':''}" data-id="${esc(c.id)}"><span>#</span>${esc(c.name)}</div>`).join('')).join('')}</div>
+  <div class="me">${av(me,'s',1)}<div class="n">${esc(me.username)}<small>Online</small></div><button class="ib" id="lo" title="Log out">⏻</button></div></div>
+  <div class="main"><div class="top"><span>#</span>${esc(chan.name)}</div><div class="body"><div class="col"><div class="msgs" id="ms"></div>
+  <form class="box" id="sf"><input id="in" placeholder="Message #${esc(chan.name)}" maxlength="2000" autocomplete="off" autofocus></form></div><div class="mem" id="mem"></div></div></div></div>`;
+  $('#lo').onclick=logout;
+  document.querySelectorAll('.ch').forEach(e=>e.onclick=()=>{chan=channels.find(c=>c.id==e.dataset.id);sig='';shell();loadMsgs(true);drawMembers()});
+  document.querySelectorAll('[data-add]').forEach(e=>e.onclick=async()=>{const n=prompt('New channel name');if(!n)return;const r=await api('/api/chat/channels',{method:'POST',body:JSON.stringify({name:n,cat:e.dataset.add})});if(r.ok){channels=r.d.channels;chan=channels.find(c=>c.id==r.d.id);sig='';shell();loadMsgs(true);drawMembers()}});
+  $('#sf').onsubmit=async e=>{e.preventDefault();const i=$('#in'),v=i.value.trim();if(!v)return;i.value='';await api('/api/chat/messages',{method:'POST',body:JSON.stringify({channel:chan.id,content:v})});loadMsgs(true)};
+}
+async function loadMsgs(force){
+  if(!chan)return;const id=chan.id,r=await api('/api/chat/messages?channel='+encodeURIComponent(id));
+  if(!r.ok||id!=chan.id)return;if(r.status==401)return logout();
+  const list=r.d.messages,s=id+list.map(m=>m.id).join();if(s==sig&&!force)return;sig=s;
+  if(shownChan!=id){shown=null;shownChan=id}
+  const el=$('#ms');if(!el)return;const bottom=force||el.scrollHeight-el.scrollTop-el.clientHeight<80;
+  let html=`<div class="empty"><h2>Welcome to #${esc(chan.name)}!</h2><p>This is the start of the #${esc(chan.name)} channel.</p></div>`,prev=null;
+  for(const m of list){const first=!prev||prev.author.id!=m.author.id||m.ts-prev.ts>420000;
+    html+=`<div class="m ${first?'first':''} ${shown&&!shown.has(m.id)?'new':''}">${first?av(m.author)+`<div class="h"><b>${esc(m.author.username)}</b><small>${fmt(m.ts)}</small></div>`:`<span class="t">${new Date(m.ts).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})}</span>`}<div class="c">${esc(m.content)}</div>${m.author.id==me.id?`<span class="x" data-del="${esc(m.id)}">Delete</span>`:''}</div>`;prev=m}
+  el.innerHTML=html;shown=new Set(list.map(m=>m.id));if(bottom)el.scrollTop=el.scrollHeight;
+  el.querySelectorAll('[data-del]').forEach(b=>b.onclick=async()=>{await api('/api/chat/messages/'+b.dataset.del+'?channel='+encodeURIComponent(chan.id),{method:'DELETE'});loadMsgs(true)});
+}
+async function loadMembers(){const r=await api('/api/chat/members');if(r.ok){members=r.d.members;drawMembers()}}
+function drawMembers(){const el=$('#mem');if(!el)return;const row=m=>`<div class="mi ${m.online?'':'off'}">${av(m,'',m.online)}<div>${esc(m.username)}</div></div>`;
+  const on=members.filter(m=>m.online),off=members.filter(m=>!m.online);
+  el.innerHTML=`<h4>Online - ${on.length}</h4>${on.map(row).join('')}${off.length?`<h4>Offline - ${off.length}</h4>${off.map(row).join('')}`:''}`}
+
+(async()=>{if(!token)return auth();const r=await api('/api/auth/me');if(r.ok&&r.d?.user){me=r.d.user;start()}else{localStorage.removeItem('openchat_token');token=null;auth()}})();
+</script></body></html>

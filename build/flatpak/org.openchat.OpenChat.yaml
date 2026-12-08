@@ -1,0 +1,26 @@
+app-id: org.openchat.OpenChat
+runtime: org.gnome.Platform
+runtime-version: '50'
+sdk: org.gnome.Sdk
+command: openchat
+
+finish-args:
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+
+modules:
+  - name: openchat
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 OpenChat /app/bin/openchat
+      - install -Dm644 openchat.desktop /app/share/applications/org.openchat.OpenChat.desktop
+      - install -Dm644 openchat.png /app/share/icons/hicolor/256x256/apps/org.openchat.OpenChat.png
+    sources:
+      - type: file
+        path: OpenChat
+      - type: file
+        path: openchat.desktop
+      - type: file
+        path: openchat.png

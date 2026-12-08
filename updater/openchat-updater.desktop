@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenChat Updater
+Comment=Keeps OpenChat up to date and reopens it after an update
+Exec=/usr/bin/openchat-updater --watch --interval 0.1
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true
+X-KDE-autostart-after=panel
+OnlyShowIn=KDE;XFCE;GNOME;LXQt;MATE;Cinnamon;

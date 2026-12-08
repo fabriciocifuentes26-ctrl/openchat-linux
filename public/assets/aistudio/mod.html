@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>OpenChat Moderation</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2032%2032%22%3E%3Crect%20width=%2232%22%20height=%2232%22%20rx=%229%22%20fill=%22%235865f2%22/%3E%3Cg%20transform=%22translate(4%204)%22%3E%3Cpath%20fill=%22%23fff%22%20d=%22M4%204h16a2%202%200%200%201%202%202v10a2%202%200%200%201-2%202h-9l-5%204v-4H4a2%202%200%200%201-2-2V6a2%202%200%200%201%202-2z%22/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #17181b; --card: #1f2024; --card-2: #25262b; --line: rgba(255,255,255,.07); --field: #2b2d33;
+    --text: #d5d8dd; --head: #f4f5f7; --muted: #8e949e; --blurple: #5865f2; --blurple-hi: #6b77ff;
+    --red: #f23f42; --green: #3ba55d; --bar: #121315; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body {
+    margin: 0; min-height: 100vh; color: var(--text); font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: radial-gradient(900px 420px at 15% -10%, rgba(88,101,242,.16), transparent 60%), radial-gradient(700px 380px at 100% 0%, rgba(59,165,93,.08), transparent 60%), var(--bg);
+    background-attachment: fixed; padding: 0 20px 56px; line-height: 1.45;
+  }
+  main { width: 100%; max-width: 1120px; margin: 0 auto; }
+  h1 { display: flex; align-items: center; gap: 12px; color: var(--head); font-size: 20px; font-weight: 700; letter-spacing: -.01em; margin: 0; }
+  .logo { width: 34px; height: 34px; flex: none; border-radius: 10px; background: linear-gradient(135deg, #5865f2, #8a6bff); display: flex; align-items: center; justify-content: center; box-shadow: 0 4px 14px rgba(88,101,242,.4); }
+  .logo svg { width: 20px; height: 20px; fill: #fff; }
+  .top { position: sticky; top: 0; z-index: 10; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; margin-bottom: 8px; background: linear-gradient(var(--bg) 70%, transparent); backdrop-filter: blur(8px); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 16px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; margin-bottom: 16px; box-shadow: 0 6px 24px rgba(0,0,0,.22); }
+  .grid > .card { margin-bottom: 0; }
+  .card.wide { grid-column: 1 / -1; }
+  .card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 14px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+  .card h2::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--blurple); box-shadow: 0 0 0 3px rgba(88,101,242,.2); }
+  .card.hero { background: linear-gradient(135deg, rgba(88,101,242,.22), rgba(138,107,255,.10) 60%), var(--card); border-color: rgba(88,101,242,.4); }
+  .card.hero h2 { color: #b9c0ff; }
+  .card.hero h2::before { background: #8f9bff; }
+  .card.danger-zone { border-color: rgba(242,63,66,.35); background: linear-gradient(135deg, rgba(242,63,66,.08), transparent 60%), var(--card); }
+  .card.danger-zone h2 { color: #ff8a8c; }
+  .card.danger-zone h2::before { background: var(--red); box-shadow: 0 0 0 3px rgba(242,63,66,.2); }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row b { color: var(--head); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { height: 12px; background: var(--bar); border-radius: 999px; overflow: hidden; margin: 10px 0 8px; box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
+  .bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #5865f2, #8a6bff); transition: width .4s ease; }
+  .muted { color: var(--muted); font-size: 13px; }
+  p.muted { margin: 0 0 14px; }
+  input, textarea, select { width: 100%; padding: 11px 13px; border-radius: 10px; border: 1px solid transparent; background: var(--field); color: var(--text); font-size: 14px; font-family: inherit; margin-bottom: 10px; outline: none; transition: border-color .15s, box-shadow .15s; }
+  input:focus, textarea:focus, select:focus { border-color: rgba(255,255,255,.22); box-shadow: none; outline: none; }
+  textarea { min-height: 88px; resize: vertical; }
+  button { padding: 10px 16px; border: 0; border-radius: 10px; background: var(--blurple); color: #fff; font-size: 14px; font-weight: 600; font-family: inherit; cursor: pointer; transition: background .15s, transform .08s, box-shadow .15s, opacity .15s; }
+  button:hover:not(:disabled) { background: var(--blurple-hi); box-shadow: 0 4px 14px rgba(88,101,242,.35); }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  button.danger { background: var(--red); }
+  button.danger:hover:not(:disabled) { background: #ff5558; box-shadow: 0 4px 14px rgba(242,63,66,.35); }
+  button.ghost { background: rgba(255,255,255,.08); color: var(--text); }
+  button.ghost:hover:not(:disabled) { background: rgba(255,255,255,.14); box-shadow: none; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.small { padding: 6px 12px; font-size: 13px; border-radius: 8px; }
+  .hero button { background: #fff; color: #2a2f7a; }
+  .hero button:hover:not(:disabled) { background: #eef0ff; box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .error { color: #ff8a8c; min-height: 20px; margin: 0 0 10px; font-size: 14px; }
+  .check { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+  .check input { width: auto; margin: 3px 0 0; accent-color: var(--blurple); }
+  .result { font-size: 14px; padding: 4px 0; color: #7fd69a; }
+  .result:empty { padding: 0; }
+  .result.bad { color: #ff8a8c; }
+  .result.warn { color: #f0c674; }
+  #botPreview, #agentPreview { width: 76px; height: 76px; flex: none; border-radius: 50%; overflow: hidden; background: linear-gradient(135deg, #5865f2, #8a6bff); color: #fff; font-size: 30px; font-weight: 700; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px rgba(88,101,242,.3); }
+  #botPreview img, #agentPreview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  #agentPreview { box-shadow: 0 0 0 3px rgba(138,180,248,.3); }
+  .bot-row { display: flex; align-items: center; gap: 18px; margin-top: 12px; }
+  select { appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
+  #groupList .row, #regList .row, #bannedList .row, #verifiedList .row, #botPanelList .row { padding: 10px 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--card-2); }
+  #groupList .row:last-child, #regList .row:last-child, #bannedList .row:last-child, #verifiedList .row:last-child, #botPanelList .row:last-child { border-bottom: 1px solid var(--line); }
+  .badge-main { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: rgba(88,101,242,.25); color: #b9c0ff; font-size: 11px; font-weight: 700; letter-spacing: .04em; vertical-align: middle; }
+  [hidden] { display: none !important; }
+  @media (max-width: 640px) { body { padding: 0 12px 40px; } .card { padding: 16px; } .bot-row { flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+<main>
+  <section id="panel">
+    <div class="top">
+      <h1><span class="logo"><svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></span>OpenChat Moderation</h1>
+      <div class="actions">
+        <button id="refreshBtn" class="ghost">Refresh</button>
+        <button id="closeBtn" class="ghost">Close</button>
+      </div>
+    </div>
+    <div id="panelError" class="error"></div>
+
+    <div class="card wide">
+      <h2>Registration requests</h2>
+      <p class="muted">New accounts waiting for a decision (only used while the admin has approval turned on).</p>
+      <div id="regList"></div>
+    </div>
+
+    <div class="card wide" id="reportsCard">
+      <h2>Reported messages <span id="reportsBadge" style="color:var(--red)"></span></h2>
+      <p class="muted">Messages people reported. The text shown is the copy stored when the report was sent. You can delete the message or dismiss the report. Banning accounts is left to the admin.</p>
+      <div class="actions">
+        <select id="reportsFilter" style="width:auto;min-width:160px;margin:0"><option value="open">Open reports</option><option value="all">All reports</option></select>
+        <button id="reportsRefreshBtn" class="ghost">Refresh</button>
+      </div>
+      <div id="reportsResult" class="result" style="margin-top:10px"></div>
+      <div id="reportsList"></div>
+    </div>
+    <div class="card wide" id="tubeReportsCard">
+      <h2>Reported OpenTube <span id="tubeReportsBadge" style="color:var(--red)"></span></h2>
+      <p class="muted">Videos and posts that people reported, and lives being reported right now. You can end a live, delete a video or post, or dismiss the reports.</p>
+      <div class="actions"><button id="tubeReportsRefresh" class="ghost">Refresh</button></div>
+      <div id="tubeReportsResult" class="result" style="margin-top:10px"></div>
+      <div id="tubeReportsList"></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const token = localStorage.getItem("token") || "";
+
+async function call(path, method = "GET", body) {
+  const res = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Request failed");
+  return data;
+}
+
+function closePanel() {
+  if (window.parent !== window && typeof window.parent.closeAdmin === "function") window.parent.closeAdmin();
+}
+
+async function loadRegistrations() {
+  const list = $("regList");
+  if (!list) return;
+  list.replaceChildren();
+  try {
+    const rows = await call("/api/admin/registrations");
+    if ($("pendingRegCount")) $("pendingRegCount").textContent = rows.length;
+    if (!rows.length) {
+      const none = document.createElement("div");
+      none.className = "muted";
+      none.textContent = "No pending registration requests.";
+      list.append(none);
+      return;
+    }
+    rows.forEach((r) => {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.style.alignItems = "center";
+      const label = document.createElement("span");
+      const when = r.created_at ? new Date(r.created_at * 1000).toLocaleString() : "";
+      label.innerHTML = "";
+      label.append(document.createTextNode("@" + r.tag));
+      if (r.display && r.display !== r.tag) label.append(document.createTextNode(" (" + r.display + ")"));
+      const meta = document.createElement("div");
+      meta.className = "muted";
+      meta.style.fontSize = "12px";
+      meta.textContent = when;
+      const left = document.createElement("div");
+      left.append(label, meta);
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      const yes = document.createElement("button");
+      yes.className = "small";
+      yes.textContent = "Approve";
+      yes.onclick = async () => {
+        if (!confirm("Approve @" + r.tag + " and create the account?")) return;
+        yes.disabled = true;
+        try {
+          await call("/api/admin/registrations/approve", "POST", { request_id: r.id });
+          await load();
+        } catch (err) {
+          $("panelError").textContent = err.message;
+          yes.disabled = false;
+        }
+      };
+      const no = document.createElement("button");
+      no.className = "ghost small";
+      no.textContent = "Reject";
+      no.onclick = async () => {
+        if (!confirm("Reject registration for @" + r.tag + "?")) return;
+        no.disabled = true;
+        try {
+          await call("/api/admin/registrations/reject", "POST", { request_id: r.id });
+          await load();
+        } catch (err) {
+          $("panelError").textContent = err.message;
+          no.disabled = false;
+        }
+      };
+      actions.append(yes, no);
+      row.append(left, actions);
+      list.append(row);
+    });
+  } catch (err) {
+    const fail = document.createElement("div");
+    fail.className = "result bad";
+    fail.textContent = err.message;
+    list.append(fail);
+  }
+}
+
+// ---------------------------------------------------------------- reported messages
+function reportsSay(text, kind) {
+  const out = $("reportsResult");
+  out.className = "result" + (kind ? " " + kind : "");
+  out.textContent = text;
+}
+function reportsRender(data) {
+  $("reportsBadge").textContent = data.open_count ? "(" + data.open_count + " open)" : "";
+  const list = $("reportsList");
+  list.replaceChildren();
+  if (!data.reports.length) {
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "No reports here.";
+    list.append(p);
+    return;
+  }
+  data.reports.forEach((r) => {
+    const box = document.createElement("div");
+    box.style.cssText = "border:1px solid var(--line);background:var(--card-2);border-radius:12px;padding:14px;margin:12px 0;";
+    const head = document.createElement("div");
+    head.style.cssText = "display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline;margin-bottom:8px;";
+    const reason = document.createElement("b");
+    reason.style.color = "var(--head)";
+    reason.textContent = r.reason;
+    const meta = document.createElement("span");
+    meta.className = "muted";
+    const where = r.kind === "group" ? "group " + (r.group_name || "?") : "direct message";
+    meta.textContent = "@" + r.sender + " · " + where + " · reported by @" + r.reporter + " · " + new Date(r.created_at * 1000).toLocaleString();
+    head.append(reason, meta);
+    if (r.same_message > 1) {
+      const many = document.createElement("span");
+      many.style.cssText = "color:var(--red);font-weight:600;font-size:13px;";
+      many.textContent = r.same_message + " reports on this message";
+      head.append(many);
+    }
+    const quote = document.createElement("div");
+    quote.style.cssText = "white-space:pre-wrap;word-break:break-word;padding:10px 12px;border-left:3px solid var(--blurple);background:rgba(0,0,0,.18);border-radius:6px;color:var(--head);";
+    quote.textContent = r.text || "(no text)";
+    box.append(head, quote);
+    const note = (label, value) => {
+      const p = document.createElement("div");
+      p.className = "muted";
+      p.style.marginTop = "6px";
+      p.textContent = label + value;
+      box.append(p);
+    };
+    note("Sent: ", new Date(r.message_time * 1000).toLocaleString());
+    if (r.attachments) note("Attachments: ", r.attachments);
+    if (r.details) note("Reporter said: ", r.details);
+    if (r.sender_open > 1) note("Open reports against @" + r.sender + ": ", String(r.sender_open));
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.style.marginTop = "12px";
+    if (r.status === "open") {
+      const act = async (action, confirmText) => {
+        if (confirmText && !confirm(confirmText)) return;
+        actions.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        try {
+          reportsRender(await call("/api/admin/reports/" + r.id + "/resolve", "POST", { action }));
+          reportsSay("Done.");
+        } catch (err) { reportsSay(err.message, "bad"); actions.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+      };
+      const del = document.createElement("button");
+      del.textContent = "Delete message";
+      del.onclick = () => act("delete", "Delete this message for everyone?");
+      const dismiss = document.createElement("button");
+      dismiss.className = "ghost";
+      dismiss.textContent = "Dismiss";
+      dismiss.onclick = () => act("dismiss");
+      actions.append(del, dismiss);
+    } else {
+      const done = document.createElement("span");
+      done.className = "muted";
+      done.textContent = (r.status === "dismissed" ? "Dismissed" : "Handled") + (r.resolution && r.resolution !== "Dismissed" ? " – " + r.resolution : "");
+      actions.append(done);
+    }
+    box.append(actions);
+    list.append(box);
+  });
+}
+async function loadReports() {
+  try { reportsRender(await call("/api/admin/reports?status=" + $("reportsFilter").value)); }
+  catch (err) { reportsSay(err.message, "bad"); }
+}
+$("reportsFilter").onchange = loadReports;
+$("reportsRefreshBtn").onclick = loadReports;
+
+// ---- reported OpenTube videos, posts and lives
+async function loadTubeReports() {
+  const list = $("tubeReportsList"), out = $("tubeReportsResult");
+  const say = (t, bad) => { out.className = "result" + (bad ? " bad" : ""); out.textContent = t; };
+  const mk = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text !== undefined) e.textContent = text; return e; };
+  const item = (title, sub, reports, actions) => {
+    const box = mk("div", "border:1px solid var(--line);background:var(--card-2);border-radius:12px;padding:14px;margin:12px 0;");
+    const s = mk("div", "", sub); s.className = "muted";
+    box.append(mk("b", "color:var(--head)", title), s);
+    reports.forEach((r) => box.append(mk("div", "margin-top:6px", "@" + r.tag + ": " + r.reason)));
+    const row = mk("div", "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap");
+    actions.forEach(([label, fn, red]) => {
+      const b = mk("button", "", label); b.className = (red ? "danger" : "ghost") + " small";
+      b.onclick = async () => { b.disabled = true; try { await fn(); say("Done."); await loadTubeReports(); } catch (e) { say(e.message, true); b.disabled = false; } };
+      row.append(b);
+    });
+    box.append(row); return box;
+  };
+  let data;
+  try { data = await call("/api/admin/tube-reports"); } catch (e) { say(e.message, true); return; }
+  const total = data.posts.length + data.lives.length;
+  $("tubeReportsBadge").textContent = total ? "(" + total + " open)" : "";
+  list.replaceChildren();
+  if (!total) { const n = mk("p", "", "No reports here."); n.className = "muted"; list.append(n); return; }
+  data.lives.forEach((l) => list.append(item("LIVE: " + l.title, "@" + l.owner + " - channel " + l.channel.title + " (@" + l.channel.handle + ")", l.reports, [
+    ["End live now", () => call("/api/admin/tube-lives/" + l.id + "/end", "POST"), true],
+    ["Dismiss reports", () => call("/api/admin/tube-lives/" + l.id + "/dismiss", "POST")]])));
+  data.posts.forEach((p) => {
+    const a = mk("a", "margin-left:8px", "Open"); a.href = "/opentube#/watch/" + p.post_id; a.target = "_blank";
+    const it = item((p.video ? "Video" : "Post") + ": " + (p.text.split("\n")[0] || "(no title)"), "@" + p.owner + " - channel " + p.channel + " (@" + p.handle + ")", p.reports, [
+      ["Delete " + (p.video ? "video" : "post"), () => { if (!confirm("Delete this " + (p.video ? "video" : "post") + "?")) throw new Error("Cancelled"); return call("/api/admin/tube-reports/" + p.post_id + "/delete", "POST"); }, true],
+      ["Dismiss reports", () => call("/api/admin/tube-reports/" + p.post_id + "/dismiss", "POST")]]);
+    it.firstChild.append(a); list.append(it);
+  });
+}
+$("tubeReportsRefresh").onclick = loadTubeReports;
+setInterval(loadTubeReports, 30000);
+
+async function load() {
+  $("panelError").textContent = "";
+  await Promise.all([loadRegistrations(), loadReports(), loadTubeReports()]);
+}
+$("refreshBtn").onclick = load;
+$("closeBtn").onclick = closePanel;
+load();
+</script>
+</body>
+</html>

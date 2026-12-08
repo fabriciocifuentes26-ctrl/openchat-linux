@@ -1,0 +1,2306 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>OpenChat Admin</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2032%2032%22%3E%3Crect%20width=%2232%22%20height=%2232%22%20rx=%229%22%20fill=%22%235865f2%22/%3E%3Cg%20transform=%22translate(4%204)%22%3E%3Cpath%20fill=%22%23fff%22%20d=%22M4%204h16a2%202%200%200%201%202%202v10a2%202%200%200%201-2%202h-9l-5%204v-4H4a2%202%200%200%201-2-2V6a2%202%200%200%201%202-2z%22/%3E%3C/g%3E%3C/svg%3E">
+<style>
+  /* Plain, flat, light-weight: system font, no gradients, shadows, blur or animations. */
+  :root { --bg: #1e1e1e; --card: #2a2a2a; --line: #444; --field: #333; --text: #ddd; --head: #fff; --muted: #999; --btn: #4a5bd4; --red: #c0392b; --green: #3ba55d; }
+  * { box-sizing: border-box; }
+  html { color-scheme: dark; }
+  body { margin: 0; padding: 0 12px 32px; background: var(--bg); color: var(--text); font: 14px/1.4 Arial, Helvetica, sans-serif; }
+  main { max-width: 1000px; margin: 0 auto; }
+  h1 { display: flex; align-items: center; gap: 8px; color: var(--head); font-size: 18px; margin: 0; }
+  .logo { width: 24px; height: 24px; flex: none; background: var(--btn); display: flex; align-items: center; justify-content: center; }
+  .logo svg { width: 16px; height: 16px; fill: #fff; }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 0; margin-bottom: 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); gap: 10px; align-items: start; }
+  .card { background: var(--card); border: 1px solid var(--line); padding: 12px; margin-bottom: 10px; }
+  .grid > .card { margin-bottom: 0; }
+  .card.wide { grid-column: 1 / -1; }
+  .card h2 { margin: 0 0 8px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--head); }
+  .card.danger-zone { border-color: var(--red); }
+  .card.danger-zone h2 { color: #ff8a8c; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .row:last-child { border-bottom: 0; }
+  .row b { color: var(--head); white-space: nowrap; }
+  .bar { height: 10px; background: #111; margin: 8px 0 6px; }
+  .bar i { display: block; height: 100%; background: var(--btn); }
+  .bn-pill { display: inline-flex; align-items: center; gap: 12px; padding: 10px 14px 10px 18px; border-radius: 999px; color: #fff; font-size: 14px; font-weight: 600; margin: 4px 0 12px; max-width: 100%; }
+  .bn-pill b { background: #fff; color: #333; border-radius: 999px; padding: 6px 14px; font-size: 13px; font-weight: 600; }
+  .bn-pill b.off { display: none; }
+  .bn-pill i { font-style: normal; font-size: 20px; padding: 0 6px; }
+  .bn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+  .sb-movies { background: linear-gradient(90deg, #5c0a12, #e50914, #ff5a45); }
+  .sb-gta { background: linear-gradient(90deg, #7a1f6b, #e0445f, #ff9a3c); }
+  .sb-purple { background: linear-gradient(90deg, #4c1d95, #7c3aed, #c084fc); }
+  .sb-blue { background: linear-gradient(90deg, #0b3a8a, #2563eb, #38bdf8); }
+  .sb-green { background: linear-gradient(90deg, #065f46, #10b981, #a3e635); }
+  .sb-dark { background: linear-gradient(90deg, #111827, #1f2937, #374151); }
+  .bn-item { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 6px 0; border-top: 1px solid var(--line); }
+  .bn-item span.t { flex: 1; min-width: 0; overflow-wrap: anywhere; color: var(--text); }
+  .muted { color: var(--muted); font-size: 13px; }
+  p.muted { margin: 0 0 8px; }
+  input, textarea, select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); background: var(--field); color: var(--text); font: inherit; margin-bottom: 8px; }
+  input:focus, textarea:focus, select:focus { border-color: #888; outline: none; }
+  textarea { min-height: 70px; resize: vertical; }
+  button { padding: 6px 12px; border: 1px solid transparent; background: var(--btn); color: #fff; font: inherit; cursor: pointer; }
+  button:hover:not(:disabled) { filter: brightness(1.15); }
+  button.danger { background: var(--red); }
+  button.ghost { background: #444; color: var(--text); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.small { padding: 3px 8px; font-size: 13px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .error { color: #ff8a8c; min-height: 18px; margin: 0 0 8px; }
+  .check { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+  .check input { width: auto; margin: 2px 0 0; }
+  .result { padding: 2px 0; color: #7fd69a; }
+  .result:empty { padding: 0; }
+  .result.bad { color: #ff8a8c; }
+  .result.warn { color: #f0c674; }
+  #botPreview, #agentPreview, #nexoPreview { width: 60px; height: 60px; flex: none; overflow: hidden; background: var(--btn); color: #fff; font-size: 24px; font-weight: bold; display: flex; align-items: center; justify-content: center; }
+  #botPreview img, #agentPreview img, #nexoPreview img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .bot-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
+  #groupList .row, #regList .row, #bannedList .row, #verifiedList .row, #botPanelList .row { padding: 6px 8px; margin-bottom: 4px; border: 1px solid var(--line); }
+  .badge-main { display: inline-block; margin-left: 6px; padding: 0 6px; background: var(--btn); color: #fff; font-size: 11px; }
+  [hidden] { display: none !important; }
+  @media (max-width: 640px) { body { padding: 0 8px 24px; } .bot-row { flex-wrap: wrap; } }
+  #tabs { position: sticky; top: 0; z-index: 9; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 0; margin-bottom: 8px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  #tabs button { background: #444; color: var(--text); }
+  #tabs button.on { background: var(--btn); color: #fff; }
+  .tab-off { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <section id="panel">
+    <div class="top">
+      <h1><span class="logo"><svg viewBox="0 0 24 24"><path d="M4 4h16a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4v-4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/></svg></span>OpenChat Admin</h1>
+      <div class="actions">
+        <button id="refreshBtn" class="ghost">Refresh</button>
+        <button id="closeBtn" class="ghost">Close</button>
+      </div>
+    </div>
+    <div id="panelError" class="error"></div>
+
+    <div class="card">
+      <h2>Site update</h2>
+      <p class="muted">After you upload a new index.html, press this to open a "please refresh" window for everyone who has the app open right now.</p>
+      <div class="actions">
+        <button id="announceBtn">Send refresh notice to everyone</button>
+        <button id="hardRefreshBtn" class="danger">Hard refresh everyone</button>
+      </div>
+      <p class="muted" style="margin-top:8px">Hard refresh reloads every open page right away, without any confirmation from the users.</p>
+      <div id="announceResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Notification banner</h2>
+      <p class="muted">A pill that slides down from the top of the page, like "OpenChat Movies is now available!". It reaches everyone online right now and everyone who opens the site until it expires or you remove it.</p>
+      <div id="bnPreview" class="bn-pill sb-movies"><span id="bnPreviewText">&#127871; OpenChat Movies is now available!</span><b id="bnPreviewBtn">Watch now</b><i>&times;</i></div>
+      <div class="bn-row">
+        <div style="flex:0 0 90px"><label class="muted" for="bnEmoji">Emoji</label><input id="bnEmoji" maxlength="8" placeholder="&#127871;" style="margin-top:4px"></div>
+        <div style="flex:1 1 260px"><label class="muted" for="bnText">Message</label><input id="bnText" maxlength="140" placeholder="OpenChat Movies is now available!" style="margin-top:4px"></div>
+      </div>
+      <div class="bn-row">
+        <div style="flex:1 1 150px"><label class="muted" for="bnStyle">Colour</label>
+          <select id="bnStyle" style="margin-top:4px">
+            <option value="movies">Red (Movies)</option><option value="gta">Sunset (GTA)</option><option value="purple">Purple</option>
+            <option value="blue">Blue</option><option value="green">Green</option><option value="dark">Dark</option>
+          </select></div>
+        <div style="flex:1 1 150px"><label class="muted" for="bnHours">Shows for</label>
+          <select id="bnHours" style="margin-top:4px">
+            <option value="1">1 hour</option><option value="6">6 hours</option><option value="24" selected>1 day</option>
+            <option value="72">3 days</option><option value="168">7 days</option><option value="720">30 days</option>
+          </select></div>
+      </div>
+      <div class="bn-row">
+        <div style="flex:0 0 160px"><label class="muted" for="bnLabel">Button text (optional)</label><input id="bnLabel" maxlength="24" placeholder="Watch now" style="margin-top:4px"></div>
+        <div style="flex:1 1 260px"><label class="muted" for="bnUrl">Button link</label><input id="bnUrl" maxlength="300" placeholder="/openmovies or https://..." style="margin-top:4px"></div>
+      </div>
+      <div class="actions" style="margin-top:10px">
+        <button id="bnSend">Send banner to everyone</button>
+        <span id="bnResult" class="result"></span>
+      </div>
+      <h2 style="margin-top:16px;font-size:15px">Active banners</h2>
+      <div id="bnList" class="muted">Loading...</div>
+    </div>
+
+    </div>
+
+    <div class="card danger-zone">
+      <h2>Suspend OpenChat</h2>
+      <p class="muted">Switches the whole site off. Every page, signed in or not, is covered by a full-screen "OpenChat is Suspended." notice, and the server refuses everyone else's requests until you switch it back on. Nothing is deleted. Admins can still open this panel, and the notice disappears for everyone the moment you re-enable OpenChat.</p>
+      <div class="bn-row">
+        <div style="flex:1 1 100%"><label class="muted" for="suspendReason">Reason shown to users (optional)</label>
+          <textarea id="suspendReason" maxlength="500" rows="3" placeholder="OpenChat is off today for Christmas. We will be back tomorrow!" style="margin-top:4px;width:100%"></textarea></div>
+      </div>
+      <div class="bn-row">
+        <div style="flex:0 0 170px"><label class="muted" for="suspendLabel">Button text (optional)</label><input id="suspendLabel" maxlength="40" placeholder="Learn more" style="margin-top:4px"></div>
+        <div style="flex:1 1 260px"><label class="muted" for="suspendUrl">Button link</label><input id="suspendUrl" maxlength="500" placeholder="https://..." style="margin-top:4px"></div>
+      </div>
+      <div class="bn-row">
+        <div style="flex:1 1 200px"><label class="muted" for="suspendHours">Switch back on automatically</label>
+          <select id="suspendHours" style="margin-top:4px">
+            <option value="0">Never, I will do it myself</option><option value="1">After 1 hour</option><option value="6">After 6 hours</option>
+            <option value="24" selected>After 1 day</option><option value="72">After 3 days</option><option value="168">After 7 days</option>
+          </select></div>
+      </div>
+      <div class="actions" style="margin-top:10px">
+        <button id="suspendBtn" class="danger" disabled>Suspend OpenChat</button>
+        <button id="suspendUpdate" style="display:none">Update notice</button>
+        <span id="suspendState" class="muted"></span>
+      </div>
+      <div id="suspendResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Backup</h2>
+      <p class="muted">Saves the database to the private Hugging Face dataset right now, instead of waiting for the backup timer. If Hugging Face is rate limiting or out of storage, the snapshot is queued and goes up automatically. While it uploads, OpenChat tells every group not to send messages (with the upload percentage), and says "Backup taken." when it is done.</p>
+      <div class="actions">
+        <button id="backupNowBtn">Take a snapshot now</button>
+        <button id="lfsCleanBtn" class="ghost">Remove old LFS Files</button>
+      </div>
+      <p class="muted" style="margin-top:8px">"Remove old LFS Files" permanently deletes every large file in the backup dataset that the current version no longer uses (old database snapshots, deleted videos). Files in use are never touched. The quota refreshes within 36 hours.</p>
+      <div id="backupResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Apps</h2>
+      <p class="muted">Switch an app off to hide it for everyone and refuse all of its requests. Nothing is deleted: posts, videos, decks and files stay in place and come back when you switch the app on again. Open pages update at once.</p>
+      <div id="appsList"></div>
+      <div id="appsResult" class="result"></div>
+    </div>
+
+    <div class="card">
+      <h2>NexoAI (coding assistant)</h2>
+      <p class="muted">NexoAI is the built-in programming assistant. Anyone in a group can ask for code with <b>?ai what you need</b> and the answer arrives with the generated code attached as a file. It answers through Groq, so it stays silent until a Groq API key is saved here (free keys at console.groq.com/keys). The free plan has a small per-minute token budget, so a paid plan is worth it if the app gets busy.</p>
+      <label class="check">
+        <input type="checkbox" id="nexoaiEnabled">
+        <span>Let NexoAI answer in chat</span>
+      </label>
+      <div class="actions" style="margin-top:10px">
+        <input id="nexoaiKey" type="password" placeholder="Groq API key (gsk_…)" autocomplete="off" spellcheck="false" style="flex:1;min-width:220px">
+        <input id="nexoaiModel" list="nexoaiModels" placeholder="Model" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px">
+        <datalist id="nexoaiModels"></datalist>
+        <button id="nexoaiSaveBtn">Save key and model</button>
+        <button id="nexoaiTestBtn" class="ghost">Test key</button>
+        <button id="nexoaiClearBtn" class="ghost small" hidden>Remove key</button>
+      </div>
+      <p class="muted" id="nexoaiNote"></p>
+      <h2 style="margin-top:16px;font-size:15px">System prompt</h2>
+      <p class="muted">The instructions NexoAI follows for every answer (group answers and DMs). Changes apply to the next answer. Keep the line about <b>filename=</b> code blocks if you want answers to arrive as downloadable files. Reset brings back the built-in prompt.</p>
+      <textarea id="nexoaiPrompt" maxlength="8000" spellcheck="false" style="width:100%;min-height:220px;margin-top:6px"></textarea>
+      <div class="actions" style="margin-top:8px">
+        <button id="nexoaiPromptSaveBtn">Save prompt</button>
+        <button id="nexoaiPromptResetBtn" class="ghost">Reset to default</button>
+        <span id="nexoaiPromptState" class="muted"></span>
+      </div>
+      <div id="nexoaiResult" class="result"></div>
+    </div>
+
+
+    <div class="card wide" id="censorAlertsCard">
+      <h2>Censor alerts <span id="censorAlertCount" class="badge-main" style="display:none"></span></h2>
+      <p class="muted">Anyone who tries to send a censored word gets a yellow warning and the message is not sent. After 3 warnings they show up here. Ban them for a set time or delete their account.</p>
+      <div id="censorAlertList"></div>
+      <div id="censorBanList" style="margin-top:12px"></div>
+      <div id="censorAlertResult" class="result"></div>
+    </div>
+
+    <div class="card">
+      <h2>Word censor</h2>
+      <p class="muted">One word or phrase per line. When someone sends one of them in a group, a direct chat or a meeting chat, the second letter becomes a star: <b>hello</b> shows as <b>h*llo</b>. Whole words only, capital letters do not matter. It applies to new and edited messages, not to old ones.</p>
+      <textarea id="censorWords" rows="6" placeholder="hello&#10;another word" spellcheck="false"></textarea>
+      <div class="actions"><button id="censorSaveBtn">Save words</button></div>
+      <div id="censorResult" class="result"></div>
+    </div>
+
+    <div class="card">
+      <h2>AI Fights</h2>
+      <p class="muted">The public group <b>AI Fights</b>: type <b>?start</b> in its general channel and two AIs (RedAI and BlueAI) argue with each other, 5 seconds between messages. <b>?stop</b> ends it. Only admins can start, stop, or change the models. They use the Groq key saved above.</p>
+      <div class="actions">
+        <input id="fightModelA" list="nexoaiModels" placeholder="RedAI model" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px">
+        <input id="fightModelB" list="nexoaiModels" placeholder="BlueAI model" autocomplete="off" spellcheck="false" style="flex:1;min-width:200px">
+        <button id="fightSaveBtn">Save models</button>
+      </div>
+      <div id="fightResult" class="result"></div>
+    </div>
+
+    <div class="grid">
+    <div class="card">
+      <h2>Disk</h2>
+      <div class="bar"><i id="diskBar" style="width:0"></i></div>
+      <div class="muted" id="diskText"></div>
+    </div>
+
+    <div class="card">
+      <h2>Usage</h2>
+      <div class="row"><span>Database file (total on disk)</span><b id="dbSize"></b></div>
+      <div class="row"><span>Messages (<span id="msgCount"></span>)</span><b id="msgSize"></b></div>
+      <div class="row"><span>Chat images (<span id="imgCount"></span>)</span><b id="imgSize"></b></div>
+      <div class="row"><span>Profile pictures (<span id="avCount"></span>)</span><b id="avSize"></b></div>
+      <div class="row"><span>Chat videos (<span id="chatVidCount"></span>)</span><b id="chatVidSize"></b></div>
+      <div class="row"><span>OpenTube videos (<span id="tubeCount"></span>) of <span id="tubeLimit"></span> allowed</span><b id="tubeSize"></b></div>
+      <div class="row"><span>OpenTube channels / text posts</span><b id="tubeOther"></b></div>
+      <div class="row"><span>OpenMovies videos (<span id="movieCount"></span>)</span><b id="movieSize"></b></div>
+      <div class="row"><span>Site music (<span id="musicCount"></span>)</span><b id="musicSize"></b></div>
+      <div class="row"><span>Free space inside database</span><b id="freeSize"></b></div>
+    </div>
+
+    <div class="card">
+      <h2>Accounts</h2>
+      <div class="row"><span>Accounts now</span><b id="users"></b></div>
+      <div class="row"><span>Accounts created (all time, incl. deleted)</span><b id="created"></b></div>
+      <div class="row"><span>Custom bots (<span id="botCount"></span> of <span id="botLimit"></span> allowed)</span><b id="botOff"></b></div>
+      <div class="row"><span>Banned tags</span><b id="bannedCount"></b></div>
+      <div class="row"><span>Pending registration requests</span><b id="pendingRegCount"></b></div>
+    </div>
+
+    <div class="card wide">
+      <h2>Registration requests</h2>
+      <p class="muted" id="regApprovalNote"></p>
+      <label class="check">
+        <input type="checkbox" id="regApprovalToggle">
+        <span>Require admin approval before a new account can log in</span>
+      </label>
+      <p class="muted">Off (the default): anyone who registers gets an account right away and is logged in. On: every registration waits here until you approve or reject it. Turning it off approves everyone already waiting.</p>
+      <div id="regApprovalResult" class="result"></div>
+      <div id="regList"></div>
+    </div>
+
+    <div class="card wide">
+      <h2>Bug Hunter requests <span id="bhCount" class="muted"></span></h2>
+      <div id="bhList"></div>
+    </div>
+
+    <div class="card wide">
+      <h2>Groups</h2>
+      <p class="muted">Every group on the site. Everyone who registers is added to the main group automatically, and the main group has no member limit.</p>
+      <div class="actions" style="margin-bottom:10px">
+        <select id="mainGroup" style="flex:1;min-width:220px;margin:0"></select>
+        <button id="mainGroupSave">Save main group</button>
+        <button id="mainGroupAddAll" class="ghost">Add all existing accounts</button>
+      </div>
+      <div id="mainGroupResult" class="result"></div>
+      <div id="groupList"></div>
+      <h2 style="margin-top:20px">Add people to a group</h2>
+      <p class="muted">Adds accounts straight into the group: no friendship and no invite to accept.</p>
+      <select id="addGroup"></select>
+      <input id="addTags" placeholder="@tag1 @tag2 @tag3" autocomplete="off">
+      <button id="addMembersBtn">Add to group</button>
+      <div id="addResult" class="result"></div>
+    </div>
+
+    <div class="card wide">
+      <h2>Custom bots</h2>
+      <p class="muted">Bots that members created for themselves. A bot walks around the site like a member: it sends and receives messages, joins groups and uploads files. The difference is how it signs in, with a token instead of a password. Switching one off signs it out at once and stops it signing back in; you can switch it back on later. Deleting the account that made a bot deletes the bot with it.</p>
+      <div id="botPanelList"></div>
+      <div id="botPanelResult" class="result"></div>
+    </div>
+
+    <div class="card">
+      <h2>Ban accounts</h2>
+      <p class="muted">One tag per line (or comma separated). Each account is deleted with its messages, friendships and sessions, logged out right away, and the tag can never be registered again.</p>
+      <textarea id="banTags" placeholder="tag1&#10;tag2"></textarea>
+      <label class="check"><input type="checkbox" id="banIp"><span>Also block new registrations from the network each account signed up from. People sharing that network (family, school, mobile carrier) are blocked too.</span></label>
+      <button class="danger" id="banBtn">Ban and delete accounts</button>
+      <div id="banResults" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Ban or mute (keep account)</h2>
+      <p class="muted">One tag per line. <b>Ban</b> logs the person out and blocks login until the time is over. <b>Mute</b> lets them read and stay logged in, but they cannot send messages. The account and its data are not deleted.</p>
+      <textarea id="rsTags" placeholder="tag1&#10;tag2"></textarea>
+      <div class="actions" style="margin-top:8px">
+        <select id="rsTime">
+          <option value="10">10 minutes</option>
+          <option value="60">1 hour</option>
+          <option value="1440" selected>1 day</option>
+          <option value="10080">1 week</option>
+          <option value="43200">30 days</option>
+          <option value="">Permanent</option>
+        </select>
+      </div>
+      <div class="actions" style="margin-top:8px">
+        <button class="danger" id="rsBan">Ban</button>
+        <button id="rsMute">Mute</button>
+        <button id="rsUnban">Unban</button>
+        <button id="rsUnmute">Unmute</button>
+      </div>
+      <div id="rsResults" style="margin-top:12px"></div>
+      <h3 style="margin:14px 0 6px;font-size:14px">Currently banned or muted</h3>
+      <div id="rsList" class="muted">Loading...</div>
+    </div>
+
+    <div class="card" id="botCard" hidden>
+      <h2>OpenChat bot</h2>
+      <p class="muted">OpenChat is the official system account (green tick). It posts ended polls and runs the group commands ?kick, ?ban, ?unban, ?mute and ?unmute for group owners. Nobody can log in as it. Here you set its profile picture.</p>
+      <div class="bot-row">
+        <div id="botPreview"></div>
+        <div class="actions">
+          <button id="botUploadBtn">Upload picture</button>
+          <button id="botRemoveBtn" class="ghost">Remove picture</button>
+        </div>
+      </div>
+      <input type="file" id="botFile" accept="image/jpeg,image/png,image/webp" hidden>
+      <div id="botResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="tcCard" hidden>
+      <h2>OpenChat announcement</h2>
+      <p class="muted">Post a message into group chats as OpenChat. Members see it like any new message, and @everyone pings the whole group.</p>
+      <select id="tcGroup"></select>
+      <select id="tcChannel"><option value="">Main channel</option></select>
+      <textarea id="tcText" maxlength="2000" placeholder="Announcement (max 2000 characters, 15 lines)"></textarea>
+      <button id="tcSend">Send as OpenChat</button>
+      <div id="tcResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="nexoCard" hidden>
+      <h2>NexoAI profile picture</h2>
+      <p class="muted">NexoAI is the built-in coding assistant (system account). Its picture is shown next to every answer it posts.</p>
+      <div class="bot-row">
+        <div id="nexoPreview"></div>
+        <div class="actions">
+          <button id="nexoUploadBtn">Upload picture</button>
+          <button id="nexoRemoveBtn" class="ghost">Remove picture</button>
+        </div>
+      </div>
+      <input type="file" id="nexoFile" accept="image/jpeg,image/png,image/webp" hidden>
+      <div id="nexoResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="agentCard" hidden>
+      <h2>Claude</h2>
+      <p class="muted">Claude is the coding agent's account (green tick). It fixes and builds things in this app and reports what changed. It is not a member of any group: it posts from outside, so every group's member list stays as it is. Here you set its picture.</p>
+      <div class="bot-row">
+        <div id="agentPreview"></div>
+        <div class="actions">
+          <button id="agentUploadBtn">Upload picture</button>
+          <button id="agentRemoveBtn" class="ghost">Remove picture</button>
+        </div>
+      </div>
+      <input type="file" id="agentFile" accept="image/jpeg,image/png,image/webp" hidden>
+      <div class="actions" style="margin-top:12px">
+        <input id="agentName" placeholder="Account name" maxlength="30" autocomplete="off" style="flex:1;min-width:160px">
+        <input id="agentHandle" placeholder="handle (letters, digits, _)" maxlength="20" autocomplete="off" spellcheck="false" style="flex:1;min-width:160px">
+        <button id="agentIdentityBtn">Save name and handle</button>
+      </div>
+      <div id="agentResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="ocCard" hidden>
+      <h2>Claude status</h2>
+      <p class="muted">Post a message into group chats as Claude, into one group or into every group. Members see it like any new message, and @everyone pings the whole group. Claude also posts the note in the file <b>opencode_status.txt</b> by itself: the next start after that file changes sends it once to every group, and an unchanged file stays quiet.</p>
+      <select id="ocGroup"></select>
+      <select id="ocChannel"><option value="">Main channel</option></select>
+      <textarea id="ocText" maxlength="4000" placeholder="What are you working on? (max 4000 characters, 30 lines)"></textarea>
+      <button id="ocSend">Send as Claude</button>
+      <div id="ocResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="musicCard">
+      <h2>Site music</h2>
+      <p class="muted">MP3 only, up to 10 MB per track. Uploaded tracks appear in a small player next to the chat name, where each person can start or stop the music for themselves. Uploading does not start anything.</p>
+      <div class="actions">
+        <input type="text" id="musicName" placeholder="Track name (optional)" style="flex:1;min-width:200px;margin:0" autocomplete="off">
+        <button id="musicPickBtn" class="ghost">Choose MP3</button>
+        <button id="musicUploadBtn">Upload</button>
+      </div>
+      <input type="file" id="musicFile" accept="audio/mpeg,.mp3" hidden>
+      <div id="musicResult" class="result" style="margin-top:10px"></div>
+      <div id="musicList" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card wide" id="tubeReportsCard">
+      <h2>Reported OpenTube <span id="tubeReportsBadge" style="color:var(--red)"></span></h2>
+      <p class="muted">Videos and posts that people reported, and lives that are being reported right now (live reports disappear when the stream ends).</p>
+      <div class="actions"><button id="tubeReportsRefresh" class="ghost">Refresh</button></div>
+      <div id="tubeReportsResult" class="result" style="margin-top:10px"></div>
+      <div id="tubeReportsList"></div>
+    </div>
+
+    <div class="card wide" id="reportsCard">
+      <h2>Reported messages <span id="reportsBadge" style="color:var(--red)"></span></h2>
+      <p class="muted">Messages people reported. The text shown is the copy stored on the server when the report was sent, so it is the real message even if the sender edits it in their own browser or deletes it later. "Ban sender" deletes the account like the Ban tool does.</p>
+      <div class="actions">
+        <select id="reportsFilter" style="width:auto;min-width:160px;margin:0"><option value="open">Open reports</option><option value="all">All reports</option></select>
+        <button id="reportsRefreshBtn" class="ghost">Refresh</button>
+        <button id="reportsDismissAllBtn" class="danger">Dismiss all reports</button>
+      </div>
+      <div id="reportsResult" class="result" style="margin-top:10px"></div>
+      <div id="reportsList"></div>
+    </div>
+
+    <div class="card" id="trollCard">
+      <h2>Troll</h2>
+      <p class="muted">Play a sound on one person's screen while they have the app open. They get a "tap to stop" button, and a sound never runs longer than 30 seconds. Use the built-in sounds or upload your own (MP3, WAV, OGG, M4A or FLAC, up to 3 MB).</p>
+      <input id="trollTag" list="trollOnline" placeholder="Tag of the person (online people are suggested)" autocomplete="off" spellcheck="false">
+      <datalist id="trollOnline"></datalist>
+      <select id="trollSound"></select>
+      <div class="actions" style="margin-bottom:10px">
+        <label class="muted" style="flex:1;min-width:160px">Length: <b id="trollSecondsLabel" style="color:var(--head)">8 s</b>
+          <input type="range" id="trollSeconds" min="1" max="30" value="8" style="padding:0;margin:6px 0 0"></label>
+        <label class="muted" style="flex:1;min-width:160px">Volume: <b id="trollVolumeLabel" style="color:var(--head)">80%</b>
+          <input type="range" id="trollVolume" min="5" max="100" value="80" style="padding:0;margin:6px 0 0"></label>
+      </div>
+      <div class="actions">
+        <button id="trollPlayBtn">Play sound</button>
+        <button id="trollStopBtn" class="ghost">Stop it</button>
+        <button id="trollRefreshBtn" class="ghost">Refresh online list</button>
+      </div>
+      <div id="trollResult" class="result" style="margin-top:10px"></div>
+      <h2 style="margin-top:18px">Your sounds</h2>
+      <div class="actions">
+        <input type="text" id="trollName" placeholder="Sound name (optional)" style="flex:1;min-width:200px;margin:0" autocomplete="off">
+        <button id="trollPickBtn" class="ghost">Choose file</button>
+        <button id="trollUploadBtn">Upload</button>
+      </div>
+      <input type="file" id="trollFile" accept="audio/*,.mp3,.wav,.ogg,.m4a,.aac,.flac" hidden>
+      <div id="trollUploadResult" class="result" style="margin-top:10px"></div>
+      <div id="trollList" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Blue ticks</h2>
+      <p class="muted">Verified accounts get a blue tick next to their name, are not limited by the 3 second message cooldown and can end any poll in their groups.</p>
+      <input id="verifyTag" placeholder="tag">
+      <button id="verifyBtn">Give blue tick</button>
+      <div id="verifyResult" class="result" style="margin-top:10px"></div>
+      <div id="verifiedList" style="margin-top:8px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Administrators</h2>
+      <p class="muted">Accounts that can open this admin panel. The main admin (@<span id="mainAdminTag">?</span>) always has access and cannot be removed, and is the only one who can add or remove the others. They log in with their own account as usual.</p>
+      <div id="adminsList"></div>
+      <div id="adminsManage" hidden style="margin-top:10px">
+        <input id="adminTag" placeholder="tag" autocomplete="off">
+        <button id="adminAddBtn">Give admin access</button>
+      </div>
+      <div id="adminResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Moderators</h2>
+      <p class="muted">Trusted accounts that get a small panel with only reported messages (delete or dismiss) and registration requests. They cannot ban, delete data, change settings or touch anything else. Only the main admin can add or remove them.</p>
+      <div id="modsList"></div>
+      <div id="modsManage" hidden style="margin-top:10px">
+        <input id="modTag" placeholder="tag" autocomplete="off">
+        <button id="modAddBtn">Make moderator</button>
+      </div>
+      <div id="modResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Password reset code</h2>
+      <p class="muted">For people who forgot their password. Make sure it really is them first. Give them the code; it works once, for 3 minutes. They press "Forgot password?" on the login page and enter it with a new password. This signs them out everywhere.</p>
+      <input id="pwTag" placeholder="tag">
+      <button id="pwBtn">Create reset code</button>
+      <div id="pwResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Reset two-factor</h2>
+      <p class="muted">For people who lost both their authenticator app and their recovery codes. Turns 2FA off for that account so they can log in with the password and set it up again.</p>
+      <input id="resetTag" placeholder="tag">
+      <button class="danger" id="resetBtn">Turn off 2FA for this account</button>
+      <div id="resetResult" class="result" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
+      <h2>Banned tags</h2>
+      <div id="bannedList"></div>
+    </div>
+
+    <div class="card wide">
+      <h2>Ban appeals <span id="apCount" class="badge-main" style="display:none"></span></h2>
+      <div style="display:flex;gap:12px;flex-wrap:wrap">
+        <div id="apList" style="flex:1;min-width:180px;max-height:300px;overflow:auto"></div>
+        <div style="flex:2;min-width:260px">
+          <div id="apLog" style="height:240px;overflow:auto;padding:8px;border:1px solid var(--line);border-radius:10px"><span class="muted">Pick an appeal.</span></div>
+          <div id="apForm" class="actions" style="margin-top:8px" hidden>
+            <input id="apText" placeholder="Reply as Admin..." maxlength="1000" style="flex:1">
+            <button id="apSend">Send</button>
+            <button id="apAccept">Accept</button>
+            <button class="danger" id="apDeny">Deny</button>
+            <button class="danger" id="apDelete" hidden>Delete from database</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card wide danger-zone">
+      <h2>Delete data</h2>
+      <p class="muted">Deleting is permanent. Connected users are refreshed automatically.</p>
+      <div class="actions">
+        <button class="danger" data-target="images">DELETE ALL IMAGES</button>
+        <button class="danger" data-target="avatars">Delete all profile pictures</button>
+        <button class="danger" data-target="tube">Delete all OpenTube videos, posts and comments</button>
+        <button class="danger" data-target="videos">Delete all Videos</button>
+        <button class="danger" data-target="movies">Delete all OpenMovies Videos</button>
+      </div>
+    </div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+// The panel opens inside the chat app and uses the admin account's own chat session.
+// Same per-tab login the chat page uses (sessionStorage first), so the panel follows the account of this tab.
+const token = (() => {
+  try { if (localStorage.getItem("pref_multitab") === "1") { const v = sessionStorage.getItem("tab_token"); if (v !== null) return v; } } catch (e) { /* ignore */ }
+  return localStorage.getItem("token") || "";
+})();
+
+function fmt(bytes) {
+  if (bytes < 1024) return bytes + " B";
+  const units = ["KB", "MB", "GB", "TB"];
+  let value = bytes / 1024, i = 0;
+  while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
+  return value.toFixed(value < 10 ? 2 : 1) + " " + units[i];
+}
+
+async function call(path, method = "GET", body) {
+  const res = await fetch(path, {
+    method,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || "Request failed");
+  return data;
+}
+
+function show(stats) {
+  $("dbSize").textContent = fmt(stats.database_file_bytes);
+  $("msgCount").textContent = stats.messages.count;
+  $("msgSize").textContent = fmt(stats.messages.bytes);
+  $("imgCount").textContent = stats.images.count;
+  $("imgSize").textContent = fmt(stats.images.bytes);
+  $("tubeCount").textContent = stats.tube.videos;
+  $("tubeSize").textContent = fmt(stats.tube.bytes);
+  $("tubeLimit").textContent = fmt(stats.tube.limit_bytes);
+  $("tubeOther").textContent = stats.tube.channels + " / " + stats.tube.posts;
+  $("chatVidCount").textContent = stats.chat_videos.count;
+  $("chatVidSize").textContent = fmt(stats.chat_videos.bytes);
+  $("movieCount").textContent = stats.movies.count;
+  $("movieSize").textContent = fmt(stats.movies.bytes);
+  $("avCount").textContent = stats.avatars.count;
+  $("avSize").textContent = fmt(stats.avatars.bytes);
+  $("freeSize").textContent = fmt(stats.reclaimable_bytes);
+  $("users").textContent = stats.users;
+  $("created").textContent = stats.accounts_created_total;
+  if ($("botCount") && stats.bots) {
+    $("botCount").textContent = stats.bots.count;
+    $("botLimit").textContent = stats.bots.limit;
+    $("botOff").textContent = stats.bots.disabled ? stats.bots.disabled + " off" : "all on";
+  }
+  $("bannedCount").textContent = stats.banned.length;
+  if ($("pendingRegCount")) $("pendingRegCount").textContent = stats.pending_registrations ?? "—";
+  if ($("regApprovalToggle")) $("regApprovalToggle").checked = !!stats.registration_approval;
+  if ($("regApprovalNote")) $("regApprovalNote").textContent = stats.registration_approval
+    ? "Approval is on: new registrations wait below until you approve or reject them."
+    : "Approval is off: anyone who registers gets an account and is logged in right away.";
+  if ($("musicCount")) $("musicCount").textContent = (stats.music && stats.music.count) || 0;
+  if ($("musicSize")) $("musicSize").textContent = fmt((stats.music && stats.music.bytes) || 0);
+  const list = $("bannedList");
+  list.replaceChildren();
+  if (!stats.banned.length) { const none = document.createElement("div"); none.className = "muted"; none.textContent = "No banned tags."; list.append(none); }
+  stats.banned.forEach((b) => {
+    const row = document.createElement("div"); row.className = "row";
+    const label = document.createElement("span"); label.textContent = b.tag + (b.ip_banned ? "  (network blocked)" : "");
+    const undo = document.createElement("button"); undo.className = "ghost small"; undo.textContent = "Unban";
+    undo.onclick = async () => {
+      try { show(await call("/api/admin/bans/" + encodeURIComponent(b.tag), "DELETE")); }
+      catch (err) { $("panelError").textContent = err.message; }
+    };
+    row.append(label, undo); list.append(row);
+  });
+  const verifiedBox = $("verifiedList");
+  verifiedBox.replaceChildren();
+  if (!stats.verified.length) { const none = document.createElement("div"); none.className = "muted"; none.textContent = "No verified accounts."; verifiedBox.append(none); }
+  stats.verified.forEach((tag) => {
+    const row = document.createElement("div"); row.className = "row";
+    const label = document.createElement("span"); label.textContent = tag;
+    const remove = document.createElement("button"); remove.className = "ghost small"; remove.textContent = "Remove tick";
+    remove.onclick = async () => {
+      try { show(await call("/api/admin/verify/" + encodeURIComponent(tag), "DELETE")); }
+      catch (err) { $("panelError").textContent = err.message; }
+    };
+    row.append(label, remove); verifiedBox.append(row);
+  });
+  renderBot(stats.bot);
+  renderAgent(stats.agent);
+  renderNexo(stats.nexoai);
+  const d = stats.disk;
+  $("diskBar").style.width = Math.min(100, (d.used / d.total) * 100) + "%";
+  $("diskText").textContent = `${fmt(d.used)} used of ${fmt(d.total)} (${fmt(d.free)} free)` + (d.configured ? " · limit set by DISK_LIMIT_GB" : "");
+  renderMusic(stats.music);
+}
+
+function renderBot(bot) {
+  $("botCard").hidden = !bot;
+  $("tcCard").hidden = !bot;
+  if (!bot) return;
+  const box = $("botPreview");
+  box.replaceChildren();
+  if (bot.has_avatar) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = `/avatars/${encodeURIComponent(bot.tag)}?v=${bot.avatar_v}`;
+    box.append(img);
+  } else box.textContent = bot.display[0];
+  $("botRemoveBtn").disabled = !bot.has_avatar;
+}
+
+function renderNexo(n) {
+  $("nexoCard").hidden = !n;
+  if (!n) return;
+  const box = $("nexoPreview");
+  box.replaceChildren();
+  if (n.has_avatar) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = `/avatars/${encodeURIComponent(n.tag)}?v=${n.avatar_v}`;
+    box.append(img);
+  } else box.textContent = n.display[0];
+  $("nexoRemoveBtn").disabled = !n.has_avatar;
+}
+
+function renderAgent(agent) {
+  $("agentCard").hidden = !agent;
+  $("ocCard").hidden = !agent;
+  if (!agent) return;
+  const box = $("agentPreview");
+  box.replaceChildren();
+  if (agent.has_avatar) {
+    const img = document.createElement("img");
+    img.alt = "";
+    img.src = `/avatars/${encodeURIComponent(agent.tag)}?v=${agent.avatar_v}`;
+    box.append(img);
+  } else box.textContent = agent.display[0];
+  $("agentRemoveBtn").disabled = !agent.has_avatar;
+  if (document.activeElement !== $("agentName")) $("agentName").value = agent.display;
+  if (document.activeElement !== $("agentHandle")) $("agentHandle").value = agent.tag;
+}
+
+// Crop to a square and shrink to 256x256, the same way profile pictures are prepared in the app.
+async function imageToAvatar(file) {
+  if (!file.type.startsWith("image/")) throw new Error("Please choose an image file");
+  let bitmap;
+  try { bitmap = await createImageBitmap(file); }
+  catch (err) { throw new Error("Could not read that image"); }
+  const size = 256, side = Math.min(bitmap.width, bitmap.height);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  canvas.getContext("2d").drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, size, size);
+  return canvas.toDataURL("image/jpeg", 0.85);
+}
+
+function botSay(text, bad) { const out = $("botResult"); out.textContent = text; out.className = "result" + (bad ? " bad" : ""); }
+
+$("botUploadBtn").onclick = () => $("botFile").click();
+$("botFile").onchange = async () => {
+  const file = $("botFile").files[0];
+  $("botFile").value = "";
+  if (!file) return;
+  botSay("");
+  try {
+    show(await call("/api/admin/bot/avatar", "POST", { data: await imageToAvatar(file) }));
+    botSay("Profile picture updated. Everyone online sees it right away.");
+  } catch (err) { botSay(err.message, true); }
+};
+$("botRemoveBtn").onclick = async () => {
+  if (!confirm("Remove the OpenChat profile picture?")) return;
+  botSay("");
+  try { show(await call("/api/admin/bot/avatar", "DELETE")); botSay("Profile picture removed."); }
+  catch (err) { botSay(err.message, true); }
+};
+
+function nexoSay(text, bad) { const out = $("nexoResult"); out.textContent = text; out.className = "result" + (bad ? " bad" : ""); }
+
+$("nexoUploadBtn").onclick = () => $("nexoFile").click();
+$("nexoFile").onchange = async () => {
+  const file = $("nexoFile").files[0];
+  $("nexoFile").value = "";
+  if (!file) return;
+  nexoSay("");
+  try {
+    show(await call("/api/admin/nexoai/avatar", "POST", { data: await imageToAvatar(file) }));
+    nexoSay("Profile picture updated. Everyone online sees it right away.");
+  } catch (err) { nexoSay(err.message, true); }
+};
+$("nexoRemoveBtn").onclick = async () => {
+  if (!confirm("Remove the NexoAI profile picture?")) return;
+  nexoSay("");
+  try { show(await call("/api/admin/nexoai/avatar", "DELETE")); nexoSay("Profile picture removed."); }
+  catch (err) { nexoSay(err.message, true); }
+};
+
+function agentSay(text, bad) { const out = $("agentResult"); out.textContent = text; out.className = "result" + (bad ? " bad" : ""); }
+
+$("agentIdentityBtn").onclick = async () => {
+  agentSay("");
+  try {
+    show(await call("/api/admin/opencode/identity", "POST", { display: $("agentName").value, tag: $("agentHandle").value }));
+    agentSay("Saved. People see the new name and handle after they refresh.");
+  } catch (err) { agentSay(err.message, true); }
+};
+$("agentUploadBtn").onclick = () => $("agentFile").click();
+$("agentFile").onchange = async () => {
+  const file = $("agentFile").files[0];
+  $("agentFile").value = "";
+  if (!file) return;
+  agentSay("");
+  try {
+    show(await call("/api/admin/opencode/avatar", "POST", { data: await imageToAvatar(file) }));
+    agentSay("Profile picture updated. Everyone online sees it right away.");
+  } catch (err) { agentSay(err.message, true); }
+};
+$("agentRemoveBtn").onclick = async () => {
+  if (!confirm("Remove the Claude profile picture? The built-in one does not come back on its own.")) return;
+  agentSay("");
+  try { show(await call("/api/admin/opencode/avatar", "DELETE")); agentSay("Profile picture removed."); }
+  catch (err) { agentSay(err.message, true); }
+};
+
+let groupChoices = [];
+
+async function loadGroupChoices() {
+  try { groupChoices = await call("/api/admin/groups"); } catch (err) { return; }
+  if (!Array.isArray(groupChoices)) groupChoices = [];
+  fillGroupSelect($("tcGroup"), $("tcChannel"));
+  fillGroupSelect($("ocGroup"), $("ocChannel"));
+  renderGroups();
+}
+
+// One "All groups (n)" option, then one option per group. Used by both message boxes.
+function fillGroupSelect(select, channelSelect) {
+  const previous = select.value;
+  select.replaceChildren();
+  const all = document.createElement("option");
+  all.value = ""; all.textContent = `All groups (${groupChoices.length})`;
+  select.append(all);
+  groupChoices.forEach((g) => {
+    const option = document.createElement("option");
+    option.value = g.id; option.textContent = `${g.name} (${g.members} member${g.members === 1 ? "" : "s"})`;
+    select.append(option);
+  });
+  if ([...select.options].some((o) => o.value === previous)) select.value = previous;
+  if (channelSelect) {
+    select.onchange = () => fillChannelSelect(select, channelSelect);
+    fillChannelSelect(select, channelSelect);
+  }
+}
+
+// The channel box follows the group box: "Main channel" plus every channel of the chosen group.
+// With "All groups" there is nothing to choose, so it is switched off.
+function fillChannelSelect(groupSelect, channelSelect) {
+  const previous = channelSelect.value;
+  const group = groupChoices.find((g) => String(g.id) === groupSelect.value);
+  channelSelect.replaceChildren();
+  const main = document.createElement("option");
+  main.value = ""; main.textContent = "Main channel";
+  channelSelect.append(main);
+  (group ? group.channels || [] : []).forEach((c) => {
+    const option = document.createElement("option");
+    option.value = c.id; option.textContent = "#" + c.name;
+    channelSelect.append(option);
+  });
+  channelSelect.disabled = !group;
+  if ([...channelSelect.options].some((o) => o.value === previous)) channelSelect.value = previous;
+}
+
+function renderGroups() {
+  const mainSelect = $("mainGroup"), addSelect = $("addGroup"), list = $("groupList");
+  const mainPrev = mainSelect.value, addPrev = addSelect.value;
+  mainSelect.replaceChildren(); addSelect.replaceChildren(); list.replaceChildren();
+  const none = document.createElement("option");
+  none.value = ""; none.textContent = "No main group";
+  mainSelect.append(none);
+  groupChoices.forEach((g) => {
+    const label = `${g.name} (#${g.id}, ${g.members} member${g.members === 1 ? "" : "s"})`;
+    const a = document.createElement("option"); a.value = g.id; a.textContent = label; mainSelect.append(a);
+    const b = document.createElement("option"); b.value = g.id; b.textContent = label; addSelect.append(b);
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div");
+    const name = document.createElement("b"); name.textContent = g.name;
+    info.append(name);
+    if (g.main) { const badge = document.createElement("span"); badge.className = "badge-main"; badge.textContent = "MAIN"; info.append(badge); }
+    const meta = document.createElement("div"); meta.className = "muted"; meta.style.fontSize = "12px";
+    meta.textContent = `#${g.id} \u00B7 owner @${g.owner || "?"} \u00B7 ${g.members} member${g.members === 1 ? "" : "s"}`;
+    info.append(meta);
+    const del = document.createElement("button"); del.className = "danger small"; del.textContent = "Delete";
+    del.onclick = () => deleteGroup(g);
+    row.append(info, del);
+    list.append(row);
+  });
+  if (!groupChoices.length) { const empty = document.createElement("div"); empty.className = "muted"; empty.textContent = "No groups yet."; list.append(empty); }
+  const main = groupChoices.find((g) => g.main);
+  mainSelect.value = main ? String(main.id) : "";
+  if (addPrev && [...addSelect.options].some((o) => o.value === addPrev)) addSelect.value = addPrev;
+}
+
+async function deleteGroup(g) {
+  if (!confirm(`Delete the group "${g.name}" with all of its ${g.members} members' messages? This cannot be undone.`)) return;
+  const out = $("mainGroupResult"); out.classList.remove("bad");
+  try {
+    await call("/api/admin/groups/delete", "POST", { group_id: g.id });
+    out.textContent = `Deleted "${g.name}".`;
+    await loadGroupChoices();
+    load();
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+}
+
+/* ----- custom bots ----- */
+let botRows = [];
+
+function renderBots(data) {
+  botRows = (data && data.bots) || [];
+  const list = $("botPanelList");
+  list.replaceChildren();
+  if (!botRows.length) {
+    const none = document.createElement("div");
+    none.className = "muted";
+    none.textContent = "No custom bots yet.";
+    list.append(none);
+    return;
+  }
+  botRows.forEach((bot) => {
+    const row = document.createElement("div"); row.className = "row";
+    const info = document.createElement("div");
+    const name = document.createElement("b"); name.textContent = "@" + bot.tag;
+    info.append(name);
+    if (bot.disabled) {
+      const badge = document.createElement("span"); badge.className = "badge-main"; badge.textContent = "OFF";
+      info.append(badge);
+    }
+    const meta = document.createElement("div"); meta.className = "muted"; meta.style.fontSize = "12px";
+    const when = bot.created_at ? new Date(bot.created_at * 1000).toLocaleDateString() : "unknown";
+    const who = bot.owner ? "@" + bot.owner : "an account that is gone";
+    meta.textContent = `${bot.display === bot.tag ? "" : bot.display + " \u00B7 "}made by ${who} \u00B7 ${when}`;
+    info.append(meta);
+    const toggle = document.createElement("button");
+    toggle.className = bot.disabled ? "small" : "ghost small";
+    toggle.textContent = bot.disabled ? "Switch on" : "Switch off";
+    toggle.onclick = () => switchBot(bot, toggle);
+    row.append(info, toggle);
+    list.append(row);
+  });
+}
+
+async function switchBot(bot, button) {
+  const out = $("botPanelResult"); out.className = "result";
+  if (!bot.disabled && !confirm(`Switch @${bot.tag} off? It is signed out at once and cannot sign back in.`)) return;
+  button.disabled = true;
+  try {
+    await call("/api/admin/bots/switch", "POST", { tag: bot.tag, disabled: !bot.disabled });
+    out.textContent = `@${bot.tag} is ${bot.disabled ? "switched on again" : "switched off"}.`;
+    await loadBotsPanel();
+    show(await call("/api/admin/stats"));
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  button.disabled = false;
+}
+
+async function loadBotsPanel() {
+  try { renderBots(await call("/api/admin/bots")); }
+  catch (err) { $("panelError").textContent = err.message; }
+}
+
+$("mainGroupSave").onclick = async () => {
+  const out = $("mainGroupResult"); out.classList.remove("bad");
+  try {
+    const value = $("mainGroup").value;
+    await call("/api/admin/main-group", "POST", { group_id: value ? Number(value) : null });
+    out.textContent = value ? "Main group saved. New accounts will be added to it." : "Main group cleared.";
+    await loadGroupChoices();
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+};
+
+$("mainGroupAddAll").onclick = async () => {
+  const out = $("mainGroupResult"); out.classList.remove("bad");
+  if (!confirm("Add every existing account to the main group?")) return;
+  try {
+    const data = await call("/api/admin/main-group/add-all", "POST");
+    out.textContent = `Added ${data.added} account${data.added === 1 ? "" : "s"} to the main group.`;
+    await loadGroupChoices();
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+};
+
+$("addMembersBtn").onclick = async () => {
+  const out = $("addResult"); out.classList.remove("bad"); out.textContent = "";
+  const tags = $("addTags").value.split(/[\s,]+/).filter(Boolean);
+  const btn = $("addMembersBtn"); btn.disabled = true;
+  try {
+    const data = await call("/api/admin/groups/add-members", "POST", { group_id: Number($("addGroup").value), tags });
+    const parts = [];
+    if (data.added.length) parts.push(`Added: ${data.added.join(", ")}`);
+    if (data.already.length) parts.push(`Already in the group: ${data.already.join(", ")}`);
+    if (data.missing.length) parts.push(`No such account: ${data.missing.join(", ")}`);
+    out.textContent = parts.join(" \u00B7 ") || "Nothing to add.";
+    if (data.missing.length && !data.added.length) out.classList.add("bad");
+    $("addTags").value = "";
+    await loadGroupChoices();
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+
+$("tcSend").onclick = async () => {
+  const out = $("tcResult");
+  out.className = "result";
+  const text = $("tcText").value.trim();
+  if (!text) { out.textContent = "Write a message first"; out.classList.add("bad"); return; }
+  const groupId = $("tcGroup").value ? Number($("tcGroup").value) : null;
+  const target = groupId === null ? `all ${groupChoices.length} groups` : `"${groupChoices.find((g) => g.id === groupId)?.name || "this group"}"`;
+  const chanId = $("tcChannel").value ? Number($("tcChannel").value) : null;
+  const where = chanId ? ` (#${$("tcChannel").selectedOptions[0].textContent.replace(/^#/, "")})` : "";
+  if (!confirm(`Send this announcement as OpenChat to ${target}${where}?`)) return;
+  const btn = $("tcSend");
+  btn.disabled = true;
+  try {
+    const data = await call("/api/admin/announce", "POST", { text, group_id: groupId, channel_id: chanId });
+    out.textContent = `Sent to ${data.groups} group${data.groups === 1 ? "" : "s"}`;
+    $("tcText").value = "";
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+
+$("ocSend").onclick = async () => {
+  const out = $("ocResult");
+  out.className = "result";
+  const text = $("ocText").value.trim();
+  if (!text) { out.textContent = "Write a message first"; out.classList.add("bad"); return; }
+  const groupId = $("ocGroup").value ? Number($("ocGroup").value) : null;
+  const target = groupId === null ? `all ${groupChoices.length} groups` : `"${groupChoices.find((g) => g.id === groupId)?.name || "this group"}"`;
+  const chanId = $("ocChannel").value ? Number($("ocChannel").value) : null;
+  const where = chanId ? ` (#${$("ocChannel").selectedOptions[0].textContent.replace(/^#/, "")})` : "";
+  if (!confirm(`Send this message as Claude to ${target}${where}?`)) return;
+  const btn = $("ocSend");
+  btn.disabled = true;
+  try {
+    const data = await call("/api/admin/opencode/post", "POST", { text, group_id: groupId, channel_id: chanId });
+    out.textContent = `Sent to ${data.groups} group${data.groups === 1 ? "" : "s"}`;
+    $("ocText").value = "";
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+
+async function loadBugHunterRequests() {
+  const list = $("bhList");
+  if (!list) return;
+  list.replaceChildren();
+  const rows = (await call("/api/admin/bughunter-requests")).requests;
+  $("bhCount").textContent = rows.length ? "(" + rows.length + ")" : "";
+  if (!rows.length) { const n = document.createElement("div"); n.className = "muted"; n.textContent = "No pending requests."; list.append(n); return; }
+  rows.forEach((r) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.style.alignItems = "center";
+    const left = document.createElement("div");
+    left.append(document.createTextNode("@" + r.tag));
+    const meta = document.createElement("div");
+    meta.className = "muted"; meta.style.fontSize = "12px";
+    meta.textContent = new Date(r.created_at * 1000).toLocaleString() + (r.reason ? " - " + r.reason : "");
+    left.append(meta);
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    [["Approve", "approve", "small"], ["Reject", "reject", "ghost small"]].forEach(([label, act, cls]) => {
+      const b = document.createElement("button");
+      b.className = cls; b.textContent = label;
+      b.onclick = async () => {
+        b.disabled = true;
+        try { await call("/api/admin/bughunter-requests/" + r.id + "/" + act, "POST"); await loadBugHunterRequests(); }
+        catch (err) { $("panelError").textContent = err.message; b.disabled = false; }
+      };
+      actions.append(b);
+    });
+    row.append(left, actions);
+    list.append(row);
+  });
+}
+
+async function loadRegistrations() {
+  const list = $("regList");
+  if (!list) return;
+  list.replaceChildren();
+  try {
+    const rows = await call("/api/admin/registrations");
+    if ($("pendingRegCount")) $("pendingRegCount").textContent = rows.length;
+    if (!rows.length) {
+      const none = document.createElement("div");
+      none.className = "muted";
+      none.textContent = "No pending registration requests.";
+      list.append(none);
+      return;
+    }
+    rows.forEach((r) => {
+      const row = document.createElement("div");
+      row.className = "row";
+      row.style.alignItems = "center";
+      const label = document.createElement("span");
+      const when = r.created_at ? new Date(r.created_at * 1000).toLocaleString() : "";
+      label.innerHTML = "";
+      label.append(document.createTextNode("@" + r.tag));
+      if (r.display && r.display !== r.tag) label.append(document.createTextNode(" (" + r.display + ")"));
+      const meta = document.createElement("div");
+      meta.className = "muted";
+      meta.style.fontSize = "12px";
+      meta.textContent = when;
+      const left = document.createElement("div");
+      left.append(label, meta);
+      const actions = document.createElement("div");
+      actions.className = "actions";
+      const yes = document.createElement("button");
+      yes.className = "small";
+      yes.textContent = "Approve";
+      yes.onclick = async () => {
+        if (!confirm("Approve @" + r.tag + " and create the account?")) return;
+        yes.disabled = true;
+        try {
+          await call("/api/admin/registrations/approve", "POST", { request_id: r.id });
+          await load();
+        } catch (err) {
+          $("panelError").textContent = err.message;
+          yes.disabled = false;
+        }
+      };
+      const no = document.createElement("button");
+      no.className = "ghost small";
+      no.textContent = "Reject";
+      no.onclick = async () => {
+        if (!confirm("Reject registration for @" + r.tag + "?")) return;
+        no.disabled = true;
+        try {
+          await call("/api/admin/registrations/reject", "POST", { request_id: r.id });
+          await load();
+        } catch (err) {
+          $("panelError").textContent = err.message;
+          no.disabled = false;
+        }
+      };
+      actions.append(yes, no);
+      row.append(left, actions);
+      list.append(row);
+    });
+  } catch (err) {
+    const fail = document.createElement("div");
+    fail.className = "result bad";
+    fail.textContent = err.message;
+    list.append(fail);
+  }
+}
+
+
+function adminSay(text, bad) {
+  const out = $("adminResult");
+  if (!out) return;
+  out.textContent = text;
+  out.className = "result" + (bad ? " bad" : "");
+}
+
+function renderAdmins(data) {
+  const list = $("adminsList");
+  if (!list) return;
+  list.replaceChildren();
+  (data.admins || []).forEach((a) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const info = document.createElement("div");
+    const name = document.createElement("b");
+    name.textContent = "@" + a.tag;
+    info.append(name);
+    if (a.root) {
+      const badge = document.createElement("span");
+      badge.className = "badge-main";
+      badge.textContent = "MAIN";
+      info.append(badge);
+    }
+    if (a.display && a.display !== a.tag) {
+      const d = document.createElement("div");
+      d.className = "muted";
+      d.style.fontSize = "12px";
+      d.textContent = a.display;
+      info.append(d);
+    }
+    row.append(info);
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;align-items:center;gap:12px";
+    if (data.can_manage && !a.root) {
+      const remove = document.createElement("button");
+      remove.className = "danger small";
+      remove.textContent = "Remove";
+      remove.onclick = async () => {
+        if (!confirm(`Take admin access away from @${a.tag}?`)) return;
+        remove.disabled = true;
+        try {
+          renderAdmins(await call("/api/admin/admins/" + encodeURIComponent(a.tag), "DELETE"));
+          adminSay(`@${a.tag} can no longer open the admin panel.`);
+        } catch (err) {
+          adminSay(err.message, true);
+          remove.disabled = false;
+        }
+      };
+      actions.append(remove);
+    }
+    if (actions.children.length) row.append(actions);
+    list.append(row);
+  });
+  const manage = $("adminsManage");
+  if (manage) manage.hidden = !data.can_manage;
+  if ($("mainAdminTag")) $("mainAdminTag").textContent = data.main || "";
+}
+
+async function loadAdmins() {
+  const list = $("adminsList");
+  if (!list) return;
+  list.replaceChildren();
+  try {
+    renderAdmins(await call("/api/admin/admins"));
+  } catch (err) {
+    const fail = document.createElement("div");
+    fail.className = "result bad";
+    fail.textContent = err.message;
+    list.append(fail);
+  }
+}
+
+$("adminAddBtn").onclick = async () => {
+  const input = $("adminTag");
+  const tag = input.value.trim();
+  if (!tag) { adminSay("Enter a tag", true); input.focus(); return; }
+  const btn = $("adminAddBtn");
+  btn.disabled = true;
+  try {
+    renderAdmins(await call("/api/admin/admins", "POST", { tag }));
+    adminSay("@" + tag.replace(/^@/, "").toLowerCase() + " can now open the admin panel.");
+    input.value = "";
+  } catch (err) { adminSay(err.message, true); }
+  btn.disabled = false;
+};
+$("adminTag").onkeydown = (e) => { if (e.key === "Enter") $("adminAddBtn").click(); };
+
+function regApprovalSay(text, bad) {
+  const out = $("regApprovalResult");
+  if (!out) return;
+  out.textContent = text;
+  out.className = "result" + (bad ? " bad" : "");
+}
+
+$("regApprovalToggle").onchange = async () => {
+  const toggle = $("regApprovalToggle");
+  const enabled = toggle.checked;
+  toggle.disabled = true;
+  regApprovalSay("");
+  try {
+    show(await call("/api/admin/registration-approval", "POST", { enabled }));
+    await loadRegistrations();
+    regApprovalSay(enabled ? "New registrations now wait for your approval." : "New registrations are now approved automatically.");
+  } catch (err) {
+    toggle.checked = !enabled;
+    regApprovalSay(err.message, true);
+  }
+  toggle.disabled = false;
+};
+
+function appsSay(text, bad) {
+  const out = $("appsResult");
+  out.textContent = text;
+  out.className = "result" + (bad ? " bad" : "");
+}
+
+function appsFill(data) {
+  const box = $("appsList");
+  box.replaceChildren();
+  data.apps.forEach((item) => {
+    const label = document.createElement("label");
+    label.className = "check";
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.checked = item.enabled;
+    const name = document.createElement("span");
+    name.textContent = item.label;
+    input.onchange = async () => {
+      const enabled = input.checked;
+      input.disabled = true;
+      appsSay("");
+      try {
+        appsFill(await call("/api/admin/apps", "POST", { app: item.id, enabled }));
+        appsSay(item.label + (enabled ? " is on." : " is switched off for everyone."));
+      } catch (err) {
+        input.checked = !enabled;
+        input.disabled = false;
+        appsSay(err.message, true);
+      }
+    };
+    label.append(input, name);
+    box.append(label);
+  });
+}
+
+async function loadApps() {
+  try { appsFill(await call("/api/admin/apps")); }
+  catch (err) { appsSay(err.message, true); }
+}
+
+let siteSuspended = false;
+
+function suspendSay(text, bad) {
+  const out = $("suspendResult");
+  out.textContent = text;
+  out.className = "result" + (bad ? " bad" : "");
+}
+
+function suspendInfo() {
+  return { reason: $("suspendReason").value, button_label: $("suspendLabel").value, button_url: $("suspendUrl").value, hours: Number($("suspendHours").value) };
+}
+
+function suspendFill(on, info) {
+  siteSuspended = !!on;
+  if (info) {
+    $("suspendReason").value = info.reason || ""; $("suspendLabel").value = info.button_label || ""; $("suspendUrl").value = info.button_url || "";
+  }
+  $("suspendUpdate").style.display = siteSuspended ? "" : "none";
+  $("suspendHours").disabled = false;
+  const btn = $("suspendBtn");
+  btn.textContent = siteSuspended ? "Re-enable OpenChat" : "Suspend OpenChat";
+  btn.className = siteSuspended ? "" : "danger";
+  btn.disabled = false;
+  const ends = info && info.until ? " It switches back on by itself on " + new Date(info.until * 1000).toLocaleString() + "." : "";
+  $("suspendState").textContent = siteSuspended ? "OpenChat is suspended right now." + ends : "OpenChat is running.";
+}
+
+$("suspendBtn").onclick = async () => {
+  const suspend = !siteSuspended;
+  if (suspend && !confirm("Suspend OpenChat?\n\nEvery user will immediately see a full-screen \"OpenChat is Suspended.\" notice and nothing will work for them until you re-enable it.")) return;
+  const btn = $("suspendBtn");
+  btn.disabled = true;
+  suspendSay("");
+  try {
+    const data = await call("/api/admin/suspend", "POST", suspend ? { suspended: true, ...suspendInfo() } : { suspended: false });
+    suspendFill(data.suspended, suspend ? data : null);
+    suspendSay(data.suspended ? "OpenChat is suspended for everyone." : "OpenChat is back on. The notice is gone.");
+  } catch (err) {
+    btn.disabled = false;
+    suspendSay(err.message, true);
+  }
+};
+
+$("suspendUpdate").onclick = async () => {
+  suspendSay("");
+  try {
+    const data = await call("/api/admin/suspend", "POST", { suspended: true, ...suspendInfo() });
+    suspendFill(data.suspended, data);
+    suspendSay("The notice was updated for everyone.");
+  } catch (err) { suspendSay(err.message, true); }
+};
+
+async function loadSuspend() {
+  try { const data = await call("/api/admin/suspend"); suspendFill(data.suspended, data); }
+  catch (err) { suspendSay(err.message, true); }
+}
+
+async function loadCensorAlerts() {
+  const list = $("censorAlertList");
+  const bansBox = $("censorBanList");
+  const result = $("censorAlertResult");
+  let data;
+  try { data = await call("/api/admin/censor-alerts"); } catch (err) { return; }
+  const badge = $("censorAlertCount");
+  badge.style.display = data.alerts.length ? "inline-block" : "none";
+  badge.textContent = data.alerts.length + " new";
+  document.title = (data.alerts.length ? "(" + data.alerts.length + ") " : "") + "Admin";
+  list.textContent = "";
+  if (!data.alerts.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No alerts."; list.appendChild(p); }
+  const act = async (path, method, body, okText) => {
+    result.className = "result";
+    try { await call(path, method, body); result.textContent = okText; } catch (err) { result.textContent = err.message; result.classList.add("bad"); }
+    loadCensorAlerts();
+  };
+  for (const alert of data.alerts) {
+    const row = document.createElement("div");
+    row.style.cssText = "border:1px solid #f0b232;border-radius:6px;padding:10px;margin:8px 0;background:rgba(240,178,50,.08)";
+    const title = document.createElement("div");
+    title.innerHTML = "<b></b> reached <b></b> warnings";
+    title.children[0].textContent = "@" + alert.tag;
+    title.children[1].textContent = alert.strikes;
+    const words = document.createElement("div");
+    words.className = "muted";
+    words.textContent = "Words: " + (alert.words || "-") + " \u00B7 " + new Date(alert.updated_at * 1000).toLocaleString();
+    const controls = document.createElement("div");
+    controls.className = "actions";
+    const select = document.createElement("select");
+    for (const [label, minutes] of [["1 hour", 60], ["6 hours", 360], ["1 day", 1440], ["3 days", 4320], ["7 days", 10080], ["30 days", 43200], ["1 year", 525600]]) {
+      const opt = document.createElement("option"); opt.value = minutes; opt.textContent = label; select.appendChild(opt);
+    }
+    const ban = document.createElement("button");
+    ban.textContent = "Ban user";
+    ban.onclick = () => act("/api/admin/censor-alerts/" + alert.id + "/ban", "POST", { minutes: Number(select.value) }, "@" + alert.tag + " is banned for " + select.options[select.selectedIndex].textContent + ".");
+    const del = document.createElement("button");
+    del.className = "danger";
+    del.textContent = "Delete account";
+    del.onclick = () => { if (confirm("Permanently delete the account @" + alert.tag + " and everything it owns?")) act("/api/admin/censor-alerts/" + alert.id + "/delete-account", "POST", undefined, "@" + alert.tag + " was deleted."); };
+    const dismiss = document.createElement("button");
+    dismiss.className = "ghost";
+    dismiss.textContent = "Dismiss";
+    dismiss.onclick = () => act("/api/admin/censor-alerts/" + alert.id + "/dismiss", "POST", undefined, "Alert dismissed and warnings reset.");
+    controls.append(select, ban, del, dismiss);
+    row.append(title, words, controls);
+    list.appendChild(row);
+  }
+  bansBox.textContent = "";
+  if (data.bans.length) {
+    const head = document.createElement("div");
+    head.className = "muted";
+    head.textContent = "Banned for a set time:";
+    bansBox.appendChild(head);
+    for (const b of data.bans) {
+      const line = document.createElement("div");
+      line.className = "actions";
+      const text = document.createElement("span");
+      text.textContent = "@" + b.tag + " until " + new Date(b.until * 1000).toLocaleString();
+      const unban = document.createElement("button");
+      unban.className = "ghost";
+      unban.textContent = "Unban";
+      unban.onclick = () => act("/api/admin/user-bans/" + b.user_id, "DELETE", undefined, "@" + b.tag + " is unbanned.");
+      line.append(text, unban);
+      bansBox.appendChild(line);
+    }
+  }
+}
+setInterval(() => { if (document.getElementById("panel") && !document.hidden) loadCensorAlerts(); }, 20000);
+
+// ---- ban appeals
+let apCur = 0;
+const apMsg = (m) => { const d = document.createElement("div"); d.textContent = m.text; d.style.cssText = "margin:4px 0;padding:6px 10px;border-radius:8px;max-width:85%;white-space:pre-wrap;overflow-wrap:anywhere;background:" + (m.from === "admin" ? "#5865f2;color:#fff;margin-left:auto" : "rgba(128,128,128,.2)"); return d; };
+async function apOpen(id) {
+  apCur = id;
+  const d = await call("/api/admin/appeals/" + id);
+  $("apForm").hidden = false;
+  $("apAccept").hidden = $("apDeny").hidden = d.status !== "open";
+  $("apDelete").hidden = d.status === "open";
+  $("apLog").replaceChildren(...d.messages.map(apMsg));
+  const log = $("apLog");
+  if (apLastOpened !== apCur || log.scrollHeight - log.scrollTop - log.clientHeight < 80) log.scrollTop = log.scrollHeight;   // only follow new messages when already at the bottom
+  apLastOpened = apCur;
+  apLoad();
+}
+let apLastOpened = null;
+async function apLoad() {
+  if (!$("apList")) return;
+  const { appeals } = await call("/api/admin/appeals");
+  const unread = appeals.filter((x) => x.admin_unread && x.status === "open").length;
+  $("apCount").textContent = unread; $("apCount").style.display = unread ? "" : "none";
+  const list = $("apList"); list.replaceChildren();
+  if (!appeals.length) { const n = document.createElement("div"); n.className = "muted"; n.textContent = "No appeals."; list.append(n); }
+  appeals.forEach((x) => {
+    const r = document.createElement("div"); r.className = "row"; r.style.cursor = "pointer";
+    r.textContent = "@" + x.tag + (x.status !== "open" ? " [" + x.status + "]" : x.admin_unread ? " \u25cf" : "") + (x.last ? " - " + x.last.slice(0, 40) : "");
+    r.onclick = () => apOpen(x.id);
+    list.append(r);
+  });
+}
+async function apSend() { const t = $("apText").value.trim(); if (!t || !apCur) return; $("apText").value = ""; await call("/api/admin/appeals/" + apCur + "/reply", "POST", { text: t }); apOpen(apCur); }
+$("apSend").onclick = apSend;
+$("apText").onkeydown = (e) => { if (e.key === "Enter") apSend(); };
+function apAfterRemove(text) { apCur = 0; apLastOpened = null; $("apForm").hidden = true; $("apLog").replaceChildren(Object.assign(document.createElement("span"), { className: "muted", textContent: text })); apLoad(); }
+function apChoice(question) {
+  return new Promise((resolve) => {
+    const back = document.createElement("div");
+    back.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;z-index:9999";
+    const box = document.createElement("div");
+    box.style.cssText = "background:var(--card,#1e1f22);border:1px solid var(--line);border-radius:12px;padding:18px;max-width:340px";
+    const p = document.createElement("p"); p.textContent = question; p.style.marginTop = "0";
+    const row = document.createElement("div"); row.className = "actions";
+    const done = (v) => { back.remove(); resolve(v); };
+    const del = document.createElement("button"); del.className = "danger"; del.textContent = "Delete from database"; del.onclick = () => done("delete");
+    const keep = document.createElement("button"); keep.textContent = "Keep it"; keep.onclick = () => done("keep");
+    row.append(del, keep); box.append(p, row); back.append(box); document.body.append(back);
+  });
+}
+$("apAccept").onclick = async () => {
+  if (!apCur || !confirm("Accept appeal and lift the ban?")) return;
+  const id = apCur;
+  await call("/api/admin/appeals/" + id + "/decide", "POST", { accept: true });
+  const choice = await apChoice("Appeal accepted. Delete it from the database, or keep it?");
+  if (choice === "delete") await call("/api/admin/appeals/" + id, "DELETE");
+  apAfterRemove(choice === "delete" ? "Appeal accepted and deleted from the database." : "Appeal accepted. Kept in the database, hidden from this list.");
+};
+$("apDelete").onclick = async () => { if (apCur && confirm("Delete this appeal from the database?")) { await call("/api/admin/appeals/" + apCur, "DELETE"); apAfterRemove("Appeal deleted."); } };
+$("apDeny").onclick = async () => { if (apCur && confirm("Deny this appeal?")) { await call("/api/admin/appeals/" + apCur + "/decide", "POST", { accept: false }); apOpen(apCur); } };
+apLoad().catch(() => {});
+setInterval(() => { if (!document.hidden) { apLoad().catch(() => {}); if (apCur) apOpen(apCur).catch(() => {}); } }, 15000);
+
+
+async function load() {
+  $("panelError").textContent = "";
+  try {
+    show(await call("/api/admin/stats"));
+    const results = await Promise.allSettled([loadGroupChoices(), loadRegistrations(), loadBugHunterRequests(), loadAdmins(), loadApps(), loadSuspend(), loadNexoAI(), loadFight(), loadCensor(), loadCensorAlerts(), loadBotsPanel(), loadBanners()]);
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed) throw failed.reason;
+  }
+  catch (err) { $("panelError").textContent = err.message; }
+}
+
+function closePanel() {
+  if (window.parent !== window && typeof window.parent.closeAdmin === "function") window.parent.closeAdmin();
+}
+
+$("refreshBtn").onclick = load;
+$("closeBtn").onclick = closePanel;
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanel(); });
+
+const labels = { messages: "ALL messages", images: "ALL chat images (messages that are only an image are removed too)", avatars: "ALL profile pictures", tube: "ALL OpenTube videos, posts and comments (channels stay)", videos: "ALL videos sent in DMs, groups and channels (messages that are only a video are removed too)", movies: "ALL OpenMovies videos", all: "ALL messages and profile pictures" };
+document.querySelectorAll("[data-target]").forEach((btn) => {
+  btn.onclick = async () => {
+    const target = btn.dataset.target;
+    if (!confirm(`Permanently delete ${labels[target]}?`)) return;
+    btn.disabled = true;
+    $("panelError").textContent = "";
+    try { show(await call("/api/admin/purge", "POST", { target })); }
+    catch (err) { $("panelError").textContent = err.message; }
+    btn.disabled = false;
+  };
+});
+
+const banLabels = { deleted: "account deleted and banned", banned_no_account: "no such account, tag banned anyway", invalid: "not a valid tag, skipped", protected: "OpenChat is a system account and cannot be banned" };
+$("banBtn").onclick = async () => {
+  const tags = $("banTags").value.split(/[\s,]+/).filter(Boolean);
+  if (!tags.length) { $("panelError").textContent = "Enter at least one tag"; return; }
+  if (!confirm(`Permanently delete and ban ${tags.length} tag(s)?`)) return;
+  const btn = $("banBtn");
+  btn.disabled = true;
+  $("panelError").textContent = "";
+  try {
+    const data = await call("/api/admin/ban", "POST", { tags, ban_ip: $("banIp").checked });
+    $("banResults").replaceChildren(...data.results.map((r) => {
+      const line = document.createElement("div");
+      line.className = "result" + (r.status === "invalid" || r.status === "protected" ? " bad" : "");
+      line.textContent = `${r.tag}: ${banLabels[r.status] || r.status}`;
+      return line;
+    }));
+    $("banTags").value = "";
+    show(data);
+  } catch (err) { $("panelError").textContent = err.message; }
+  btn.disabled = false;
+};
+
+// ---- ban / mute without deleting
+let rsPermanent = 253402300799;
+function rsDraw(list) {
+  const box = $("rsList"); box.replaceChildren();
+  if (!list.length) { box.textContent = "Nobody is banned or muted right now."; return; }
+  list.forEach((r) => {
+    const row = document.createElement("div"); row.className = "row";
+    const left = document.createElement("span");
+    const until = r.until >= rsPermanent - 1 ? "permanently" : "until " + new Date(r.until * 1000).toLocaleString();
+    left.textContent = "@" + r.tag + " - " + (r.kind === "ban" ? "banned" : "muted") + " " + until;
+    const undo = document.createElement("button"); undo.textContent = r.kind === "ban" ? "Unban" : "Unmute";
+    undo.onclick = () => rsRun(r.kind === "ban" ? "unban" : "unmute", [r.tag]);
+    row.append(left, undo); box.append(row);
+  });
+}
+async function rsLoad() {
+  if (!$("rsList")) return;
+  try { const d = await call("/api/admin/restrictions"); rsPermanent = d.permanent_until || rsPermanent; rsDraw(d.restrictions); } catch (err) { /* ignore */ }
+}
+async function rsRun(action, tagsIn) {
+  const tags = tagsIn || $("rsTags").value.split(/[\s,]+/).filter(Boolean);
+  if (!tags.length) { $("panelError").textContent = "Enter at least one tag"; return; }
+  const timeVal = $("rsTime").value;
+  const minutes = timeVal === "" ? null : Number(timeVal);
+  if ((action === "ban" || action === "mute") && !confirm((action === "ban" ? "Ban " : "Mute ") + tags.length + " tag(s) " + (minutes === null ? "permanently" : "for " + $("rsTime").selectedOptions[0].textContent) + "?")) return;
+  $("panelError").textContent = "";
+  try {
+    const d = await call("/api/admin/restrict", "POST", { tags, action, minutes });
+    const labels = { ban: "banned", mute: "muted", unban: "unbanned", unmute: "unmuted", invalid: "not a valid tag", protected: "cannot be restricted (admin or system account)", no_account: "no account with this tag" };
+    $("rsResults").replaceChildren(...d.results.map((r) => {
+      const line = document.createElement("div");
+      line.className = "result" + (["invalid", "protected", "no_account"].includes(r.status) ? " bad" : "");
+      line.textContent = "@" + r.tag + ": " + (labels[r.status] || r.status);
+      return line;
+    }));
+    if (!tagsIn) $("rsTags").value = "";
+    rsPermanent = d.permanent_until || rsPermanent; rsDraw(d.restrictions);
+  } catch (err) { $("panelError").textContent = err.message; }
+}
+$("rsBan").onclick = () => rsRun("ban");
+$("rsMute").onclick = () => rsRun("mute");
+$("rsUnban").onclick = () => rsRun("unban");
+$("rsUnmute").onclick = () => rsRun("unmute");
+rsLoad();
+setInterval(() => { if (!document.hidden) rsLoad(); }, 30000);
+
+$("verifyBtn").onclick = async () => {
+  const tag = $("verifyTag").value.trim();
+  const out = $("verifyResult");
+  out.className = "result";
+  if (!tag) { out.textContent = "Enter a tag"; out.classList.add("bad"); return; }
+  const btn = $("verifyBtn");
+  btn.disabled = true;
+  try {
+    show(await call("/api/admin/verify", "POST", { tag }));
+    out.textContent = `${tag.replace(/^@/, "").toLowerCase()}: blue tick given`;
+    $("verifyTag").value = "";
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+$("verifyTag").onkeydown = (e) => { if (e.key === "Enter") $("verifyBtn").click(); };
+
+
+/* ---------- notification banners ---------- */
+function bnPreview() {
+  const pill = $("bnPreview");
+  pill.className = "bn-pill sb-" + $("bnStyle").value;
+  $("bnPreviewText").textContent = (($("bnEmoji").value.trim() ? $("bnEmoji").value.trim() + " " : "") + ($("bnText").value.trim() || "Your message here"));
+  const btn = $("bnPreviewBtn"); btn.textContent = $("bnLabel").value.trim() || "Button"; btn.className = $("bnLabel").value.trim() ? "" : "off";
+}
+["bnEmoji", "bnText", "bnStyle", "bnLabel"].forEach((id) => { $(id).oninput = bnPreview; $(id).onchange = bnPreview; });
+bnPreview();
+
+async function loadBanners() {
+  const box = $("bnList"), data = await call("/api/admin/banners");
+  box.replaceChildren();
+  if (!data.banners.length) { box.textContent = "No banners showing right now."; return; }
+  data.banners.forEach((b) => {
+    const row = document.createElement("div"); row.className = "bn-item";
+    const t = document.createElement("span"); t.className = "t";
+    t.textContent = (b.emoji ? b.emoji + " " : "") + b.text + "  \u00b7  " + b.status + (b.status === "showing" ? " until " + new Date(b.expires_at * 1000).toLocaleString() : "");
+    row.append(t);
+    if (b.status === "showing") {
+      const rm = document.createElement("button"); rm.className = "danger"; rm.textContent = "Remove";
+      rm.onclick = async () => {
+        if (!confirm("Take this banner away from everyone?")) return;
+        rm.disabled = true;
+        try { await call("/api/admin/banners/" + b.id, "DELETE"); loadBanners(); } catch (err) { rm.disabled = false; alert(err.message); }
+      };
+      row.append(rm);
+    }
+    box.append(row);
+  });
+}
+
+$("bnSend").onclick = async () => {
+  const out = $("bnResult"); out.className = "result";
+  const body = { text: $("bnText").value, emoji: $("bnEmoji").value, style: $("bnStyle").value, hours: Number($("bnHours").value), button_label: $("bnLabel").value, button_url: $("bnUrl").value };
+  if (!body.text.trim()) { out.textContent = "Write the message first."; out.classList.add("bad"); return; }
+  if (!confirm("Send this banner to everyone?")) return;
+  const btn = $("bnSend"); btn.disabled = true;
+  try {
+    const data = await call("/api/admin/banners", "POST", body);
+    out.textContent = "Sent to " + data.notified + " online user" + (data.notified === 1 ? "" : "s") + ". Everyone else sees it when they open the site.";
+    $("bnText").value = ""; bnPreview(); loadBanners();
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+
+$("announceBtn").onclick = async () => {
+  const out = $("announceResult");
+  out.className = "result";
+  if (!confirm("Open the refresh window for everyone who is online now?")) return;
+  const btn = $("announceBtn");
+  btn.disabled = true;
+  try {
+    const data = await call("/api/admin/announce-update", "POST");
+    out.textContent = `Notice sent to ${data.notified} online user${data.notified === 1 ? "" : "s"}`;
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+
+$("hardRefreshBtn").onclick = async () => {
+  const out = $("announceResult");
+  out.className = "result";
+  if (!confirm("Reload every open page right now? Users will not be asked to confirm.")) return;
+  const btn = $("hardRefreshBtn");
+  btn.disabled = true;
+  try {
+    const data = await call("/api/admin/force-refresh", "POST");
+    out.textContent = `Hard refresh sent to ${data.notified} online user${data.notified === 1 ? "" : "s"}`;
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+
+$("backupNowBtn").onclick = async () => {
+  const out = $("backupResult");
+  out.className = "result";
+  const btn = $("backupNowBtn");
+  btn.disabled = true;
+  out.textContent = "Taking a snapshot…";
+  try {
+    const data = await call("/api/admin/backup", "POST");
+    out.textContent = data.message;
+    // Only "done"/"unchanged" mean the Hub has it. Queued states (pending, rate limited, out of
+    // storage) are shown amber: the snapshot is safe, but it has not landed yet.
+    if (data.state !== "done" && data.state !== "unchanged") out.classList.add("warn");
+    if (data.state === "pending" || data.state === "rate_limited") watchBackup();
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+
+let backupWatching = false;
+async function watchBackup() {
+  if (backupWatching) return;
+  backupWatching = true;
+  const out = $("backupResult");
+  const mb = (n) => (n / 1048576).toFixed(0) + " MB";
+  try {
+    for (let i = 0; i < 900; i++) {
+      const st = await call("/api/admin/backup/status");
+      out.className = "result warn";
+      if (st.error) { out.textContent = "Backup failed: " + st.error; out.classList.replace("warn", "bad"); return; }
+      if (st.storage_full > 0) { out.textContent = "Hugging Face storage is full. Retrying in " + st.storage_full + "s."; }
+      else if (st.cooldown > 3) { out.textContent = "Hugging Face is rate limiting. Waiting " + Math.ceil(st.cooldown / 60) + " min before uploading."; }
+      else if (st.upload.active) {
+        const u = st.upload;
+        out.textContent = u.percent === null
+          ? "Uploading to Hugging Face… (" + Math.round(u.elapsed) + "s)"
+          : "Uploading to Hugging Face… about " + u.percent + "% (" + mb(u.sent) + " of " + mb(u.total) + ")";
+      } else if (st.busy_with) { out.textContent = "Waiting for " + (st.busy_with === "squash" ? "the history squash" : "the old-files cleanup") + " to finish…";
+      } else if (st.pending) { out.textContent = "Waiting for the upload to start…"; }
+      else { out.className = "result"; out.textContent = "Snapshot uploaded to Hugging Face. 100%"; return; }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  } catch (err) { out.textContent = err.message; out.className = "result bad"; }
+  finally { backupWatching = false; }
+}
+
+$("lfsCleanBtn").onclick = async () => {
+  if (!confirm("Permanently delete all old LFS files from the backup dataset? This cannot be undone.")) return;
+  const out = $("backupResult");
+  out.className = "result";
+  const btn = $("lfsCleanBtn");
+  btn.disabled = true;
+  out.textContent = "Removing old LFS files… (takes a moment)";
+  try {
+    const data = await call("/api/admin/backup/lfs-clean", "POST");
+    out.textContent = data.message;
+    if (data.state !== "ok") out.classList.add("warn");
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+
+// ---------------------------------------------------------------- NexoAI
+
+function nexoaiSay(text, kind) {
+  const out = $("nexoaiResult");
+  if (!out) return;
+  out.className = "result" + (kind ? " " + kind : "");
+  out.textContent = text || "";
+}
+
+function nexoaiModels(list) {
+  const box = $("nexoaiModels");
+  if (!box) return;
+  box.replaceChildren();
+  (list || []).forEach((name) => {
+    const option = document.createElement("option");
+    option.value = name;
+    box.append(option);
+  });
+}
+
+function nexoaiNote(cfg) {
+  const note = $("nexoaiNote");
+  if (!note) return;
+  if (cfg.ready) note.textContent = "NexoAI is on and answering with " + cfg.model + ".";
+  else if (!cfg.configured) note.textContent = "No Groq API key saved, so NexoAI stays silent.";
+  else if (!cfg.enabled) note.textContent = "NexoAI is switched off: the key is saved, but nobody gets an answer.";
+  else note.textContent = "NexoAI is not ready yet.";
+}
+
+let nexoaiPromptDirty = false;
+
+function nexoaiFill(cfg) {
+  nexoaiModels(cfg.models);
+  $("nexoaiEnabled").checked = !!cfg.enabled;
+  if (cfg.model) $("nexoaiModel").value = cfg.model;
+  const key = $("nexoaiKey");
+  key.value = "";
+  // The key itself never leaves the server, so a saved one is shown only as a hint. Leaving the box
+  // empty keeps it; typing a new key replaces it.
+  key.placeholder = cfg.configured
+    ? "Saved key " + cfg.key_hint + " (type a new key to replace it)"
+    : "Groq API key (gsk_…)";
+  $("nexoaiClearBtn").hidden = !cfg.configured;
+  if (!nexoaiPromptDirty && cfg.system_prompt !== undefined) {
+    $("nexoaiPrompt").value = cfg.system_prompt;
+    $("nexoaiPromptState").textContent = cfg.custom_prompt ? "Using your custom prompt." : "Using the default prompt.";
+  }
+  nexoaiNote(cfg);
+}
+
+async function loadNexoAI() {
+  try { nexoaiFill(await call("/api/admin/nexoai")); }
+  catch (err) { nexoaiSay(err.message, "bad"); }
+}
+
+$("nexoaiEnabled").onchange = async () => {
+  const box = $("nexoaiEnabled");
+  box.disabled = true;
+  try {
+    const cfg = await call("/api/admin/nexoai", "POST", { enabled: box.checked });
+    nexoaiNote(cfg);
+    nexoaiSay(cfg.message);
+  } catch (err) {
+    box.checked = !box.checked;
+    nexoaiSay(err.message, "bad");
+  }
+  box.disabled = false;
+};
+
+$("nexoaiSaveBtn").onclick = async () => {
+  const btn = $("nexoaiSaveBtn");
+  const body = { model: $("nexoaiModel").value };
+  const key = $("nexoaiKey").value.trim();
+  if (key) body.api_key = key;
+  btn.disabled = true;
+  nexoaiSay("Saving…");
+  try {
+    const cfg = await call("/api/admin/nexoai", "POST", body);
+    nexoaiFill(cfg);
+    nexoaiSay(cfg.message);
+  } catch (err) { nexoaiSay(err.message, "bad"); }
+  btn.disabled = false;
+};
+
+$("nexoaiPrompt").oninput = () => { nexoaiPromptDirty = true; $("nexoaiPromptState").textContent = "Not saved yet."; };
+
+async function nexoaiSavePrompt(text, successText) {
+  nexoaiSay("Saving…");
+  try {
+    const cfg = await call("/api/admin/nexoai", "POST", { system_prompt: text });
+    nexoaiPromptDirty = false;
+    nexoaiFill(cfg);
+    nexoaiSay(successText || cfg.message);
+  } catch (err) { nexoaiSay(err.message, "bad"); }
+}
+
+$("nexoaiPromptSaveBtn").onclick = async () => {
+  const btn = $("nexoaiPromptSaveBtn");
+  btn.disabled = true;
+  await nexoaiSavePrompt($("nexoaiPrompt").value);
+  btn.disabled = false;
+};
+
+$("nexoaiPromptResetBtn").onclick = async () => {
+  if (!confirm("Go back to the built-in NexoAI system prompt? Your custom prompt will be lost.")) return;
+  const btn = $("nexoaiPromptResetBtn");
+  btn.disabled = true;
+  await nexoaiSavePrompt("");
+  btn.disabled = false;
+};
+
+$("nexoaiClearBtn").onclick = async () => {
+  if (!confirm("Remove the saved Groq API key? NexoAI stops answering until you save another one.")) return;
+  const btn = $("nexoaiClearBtn");
+  btn.disabled = true;
+  try {
+    const cfg = await call("/api/admin/nexoai", "POST", { api_key: "" });
+    nexoaiFill(cfg);
+    nexoaiSay("The key was removed.");
+  } catch (err) { nexoaiSay(err.message, "bad"); }
+  btn.disabled = false;
+};
+
+$("nexoaiTestBtn").onclick = async () => {
+  const btn = $("nexoaiTestBtn");
+  const body = {};
+  const key = $("nexoaiKey").value.trim();
+  if (key) body.api_key = key;   // test the typed key first, else the saved one
+  btn.disabled = true;
+  nexoaiSay("Asking Groq…");
+  try {
+    const data = await call("/api/admin/nexoai/test", "POST", body);
+    nexoaiModels(data.models);
+    const model = $("nexoaiModel").value.trim();
+    const missing = model && data.models.indexOf(model) === -1
+      ? " Note: \"" + model + "\" is not in that list." : "";
+    nexoaiSay(data.message + " The model list has been refreshed." + missing);
+  } catch (err) { nexoaiSay(err.message, "bad"); }
+  btn.disabled = false;
+};
+
+// ---------------------------------------------------------------- word censor
+
+function censorSay(text, kind) {
+  const out = $("censorResult");
+  out.className = "result" + (kind ? " " + kind : "");
+  out.textContent = text || "";
+}
+
+async function loadCensor() {
+  try { $("censorWords").value = (await call("/api/admin/censor")).words.join("\n"); }
+  catch (err) { censorSay(err.message, "bad"); }
+}
+
+$("censorSaveBtn").onclick = async () => {
+  const btn = $("censorSaveBtn");
+  btn.disabled = true;
+  censorSay("Saving…");
+  try {
+    const data = await call("/api/admin/censor", "POST", { words: $("censorWords").value.split("\n") });
+    $("censorWords").value = data.words.join("\n");
+    censorSay(`Saved. ${data.words.length} word${data.words.length === 1 ? "" : "s"} are censored from now on.`);
+  } catch (err) { censorSay(err.message, "bad"); }
+  btn.disabled = false;
+};
+
+// ---------------------------------------------------------------- AI Fights
+
+function fightSay(text, kind) {
+  const out = $("fightResult");
+  if (!out) return;
+  out.className = "result" + (kind ? " " + kind : "");
+  out.textContent = text || "";
+}
+
+async function loadFight() {
+  try {
+    const cfg = await call("/api/admin/aifight");
+    $("fightModelA").value = cfg.model_a;
+    $("fightModelB").value = cfg.model_b;
+  } catch (err) { fightSay(err.message, "bad"); }
+}
+
+$("fightSaveBtn").onclick = async () => {
+  const btn = $("fightSaveBtn");
+  btn.disabled = true;
+  fightSay("Saving…");
+  try {
+    const cfg = await call("/api/admin/aifight", "POST", { model_a: $("fightModelA").value, model_b: $("fightModelB").value });
+    fightSay(cfg.message);
+  } catch (err) { fightSay(err.message, "bad"); }
+  btn.disabled = false;
+};
+
+$("resetBtn").onclick = async () => {
+  const tag = $("resetTag").value.trim();
+  const out = $("resetResult");
+  out.className = "result";
+  if (!tag) { out.textContent = "Enter a tag"; out.classList.add("bad"); return; }
+  if (!confirm(`Turn off two-factor authentication for ${tag}?`)) return;
+  const btn = $("resetBtn");
+  btn.disabled = true;
+  try {
+    await call("/api/admin/reset-2fa", "POST", { tag });
+    out.textContent = `${tag}: two-factor authentication turned off`;
+    $("resetTag").value = "";
+  } catch (err) { out.textContent = err.message; out.classList.add("bad"); }
+  btn.disabled = false;
+};
+
+function renderMusic(music) {
+  const box = $("musicList");
+  if (!box) return;
+  box.replaceChildren();
+  if (!music || !music.tracks || !music.tracks.length) {
+    const none = document.createElement("div");
+    none.className = "muted";
+    none.textContent = "No music tracks uploaded yet.";
+    box.append(none);
+    return;
+  }
+  music.tracks.forEach((t) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    row.style.alignItems = "center";
+    const info = document.createElement("span");
+    info.textContent = `${t.name} · ${fmt(t.bytes)}`;
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    const del = document.createElement("button");
+    del.className = "danger small";
+    del.textContent = "Delete";
+    del.onclick = async () => {
+      if (!confirm(`Delete "${t.name}"?`)) return;
+      try { show(await call(`/api/admin/music/${t.id}`, "DELETE")); }
+      catch (err) { alert(err.message); }
+    };
+    actions.append(del);
+    row.append(info, actions);
+    box.append(row);
+  });
+}
+
+$("musicPickBtn").onclick = () => {
+  const f = $("musicFile");
+  if (f) f.click();
+};
+$("musicFile").onchange = async () => {
+  const f = $("musicFile").files[0];
+  if (!f) return;
+  if (f.size > 10 * 1024 * 1024) { alert("MP3 must be at most 10 MB"); $("musicFile").value = ""; return; }
+  if (!/mp3|mpeg/.test(f.type || "")) { alert("Please choose an MP3 file"); $("musicFile").value = ""; return; }
+  // Set default name if empty
+  const name = $("musicName");
+  if (!name.value.trim() && f.name) {
+    name.value = f.name.replace(/\.mp3$/i, "");
+  }
+};
+
+$("musicUploadBtn").onclick = async () => {
+  const f = $("musicFile").files[0];
+  const name = $("musicName").value.trim();
+  const out = $("musicResult");
+  out.className = "result";
+  if (!f) { out.textContent = "Choose an MP3 file first"; out.classList.add("bad"); return; }
+  if (f.size > 10 * 1024 * 1024) { out.textContent = "MP3 must be at most 10 MB"; out.classList.add("bad"); $("musicFile").value = ""; return; }
+  const btn = $("musicUploadBtn");
+  btn.disabled = true;
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(f);
+    });
+    const body = { name, data: dataUrl };
+    show(await call("/api/admin/music", "POST", body));
+    out.textContent = "Track uploaded.";
+    $("musicFile").value = "";
+    $("musicName").value = "";
+  } catch (err) {
+    out.textContent = err.message; out.classList.add("bad");
+  }
+  btn.disabled = false;
+};
+
+// ---------------------------------------------------------------- troll
+function trollSay(id, text, kind) {
+  const out = $(id);
+  out.className = "result" + (kind ? " " + kind : "");
+  out.textContent = text;
+}
+function trollRender(data) {
+  const select = $("trollSound");
+  const previous = select.value;
+  select.replaceChildren();
+  const addGroup = (label, items) => {
+    if (!items.length) return;
+    const group = document.createElement("optgroup");
+    group.label = label;
+    items.forEach((s) => { const o = document.createElement("option"); o.value = s.id; o.textContent = s.name; group.append(o); });
+    select.append(group);
+  };
+  addGroup("Built-in", data.builtin);
+  addGroup("Uploaded", data.sounds);
+  if ([...select.options].some((o) => o.value === previous)) select.value = previous;
+  $("trollOnline").replaceChildren(...data.online.map((tag) => { const o = document.createElement("option"); o.value = tag; return o; }));
+  const list = $("trollList");
+  list.replaceChildren();
+  if (!data.sounds.length) { const p = document.createElement("p"); p.className = "muted"; p.textContent = "No uploaded sounds yet."; list.append(p); }
+  data.sounds.forEach((s) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const label = document.createElement("span");
+    label.textContent = s.name + " · " + fmt(s.bytes);
+    const del = document.createElement("button");
+    del.className = "danger small";
+    del.textContent = "Delete";
+    del.onclick = async () => {
+      if (!confirm(`Delete the sound "${s.name}"?`)) return;
+      del.disabled = true;
+      try { trollRender(await call("/api/admin/troll/sounds/" + s.id, "DELETE")); }
+      catch (err) { trollSay("trollUploadResult", err.message, "bad"); del.disabled = false; }
+    };
+    row.append(label, del);
+    list.append(row);
+  });
+}
+async function loadTroll() {
+  try { trollRender(await call("/api/admin/troll")); } catch (err) { trollSay("trollResult", err.message, "bad"); }
+}
+$("trollSeconds").oninput = () => { $("trollSecondsLabel").textContent = $("trollSeconds").value + " s"; };
+$("trollVolume").oninput = () => { $("trollVolumeLabel").textContent = $("trollVolume").value + "%"; };
+$("trollRefreshBtn").onclick = loadTroll;
+$("trollPlayBtn").onclick = async () => {
+  const tag = $("trollTag").value.trim();
+  if (!tag) { trollSay("trollResult", "Enter a tag first", "bad"); return; }
+  const btn = $("trollPlayBtn");
+  btn.disabled = true;
+  try {
+    const sound = $("trollSound").value;
+    const res = await call("/api/admin/troll/play", "POST", {
+      tag, sound: /^\d+$/.test(sound) ? Number(sound) : sound,
+      seconds: Number($("trollSeconds").value), volume: Number($("trollVolume").value) / 100,
+    });
+    trollSay("trollResult", `Playing on @${res.tag}'s screen for ${res.seconds} s.`);
+  } catch (err) { trollSay("trollResult", err.message, "bad"); }
+  btn.disabled = false;
+};
+$("trollStopBtn").onclick = async () => {
+  const tag = $("trollTag").value.trim();
+  if (!tag) { trollSay("trollResult", "Enter a tag first", "bad"); return; }
+  try { await call("/api/admin/troll/stop", "POST", { tag }); trollSay("trollResult", "Stop signal sent."); }
+  catch (err) { trollSay("trollResult", err.message, "bad"); }
+};
+$("trollPickBtn").onclick = () => $("trollFile").click();
+$("trollFile").onchange = () => {
+  const f = $("trollFile").files[0];
+  if (!f) return;
+  if (f.size > 3 * 1024 * 1024) { alert("Sounds can be at most 3 MB"); $("trollFile").value = ""; return; }
+  if (!$("trollName").value.trim()) $("trollName").value = f.name.replace(/\.[^.]+$/, "");
+};
+$("trollUploadBtn").onclick = async () => {
+  const f = $("trollFile").files[0];
+  if (!f) { trollSay("trollUploadResult", "Choose a sound file first", "bad"); return; }
+  if (f.size > 3 * 1024 * 1024) { trollSay("trollUploadResult", "Sounds can be at most 3 MB", "bad"); return; }
+  const btn = $("trollUploadBtn");
+  btn.disabled = true;
+  try {
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(f);
+    });
+    trollRender(await call("/api/admin/troll/sounds", "POST", { name: $("trollName").value.trim(), data }));
+    trollSay("trollUploadResult", "Sound uploaded.");
+    $("trollFile").value = ""; $("trollName").value = "";
+  } catch (err) { trollSay("trollUploadResult", err.message, "bad"); }
+  btn.disabled = false;
+};
+loadTroll();
+
+// ---------------------------------------------------------------- reported messages
+function reportsSay(text, kind) {
+  const out = $("reportsResult");
+  out.className = "result" + (kind ? " " + kind : "");
+  out.textContent = text;
+}
+function reportsRender(data) {
+  $("reportsBadge").textContent = data.open_count ? "(" + data.open_count + " open)" : "";
+  const list = $("reportsList");
+  list.replaceChildren();
+  if (!data.reports.length) {
+    const p = document.createElement("p");
+    p.className = "muted";
+    p.textContent = "No reports here.";
+    list.append(p);
+    return;
+  }
+  data.reports.forEach((r) => {
+    const box = document.createElement("div");
+    box.style.cssText = "border:1px solid var(--line);background:var(--card-2);border-radius:12px;padding:14px;margin:12px 0;";
+    const head = document.createElement("div");
+    head.style.cssText = "display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline;margin-bottom:8px;";
+    const reason = document.createElement("b");
+    reason.style.color = "var(--head)";
+    reason.textContent = r.reason;
+    const meta = document.createElement("span");
+    meta.className = "muted";
+    const where = r.kind === "group" ? "group " + (r.group_name || "?") : "direct message";
+    meta.textContent = "@" + r.sender + " · " + where + " · reported by @" + r.reporter + " · " + new Date(r.created_at * 1000).toLocaleString();
+    head.append(reason, meta);
+    if (r.same_message > 1) {
+      const many = document.createElement("span");
+      many.style.cssText = "color:var(--red);font-weight:600;font-size:13px;";
+      many.textContent = r.same_message + " reports on this message";
+      head.append(many);
+    }
+    const quote = document.createElement("div");
+    quote.style.cssText = "white-space:pre-wrap;word-break:break-word;padding:10px 12px;border-left:3px solid var(--blurple);background:rgba(0,0,0,.18);border-radius:6px;color:var(--head);";
+    quote.textContent = r.text || "(no text)";
+    box.append(head, quote);
+    const note = (label, value) => {
+      const p = document.createElement("div");
+      p.className = "muted";
+      p.style.marginTop = "6px";
+      p.textContent = label + value;
+      box.append(p);
+    };
+    note("Sent: ", new Date(r.message_time * 1000).toLocaleString());
+    if (r.attachments) note("Attachments: ", r.attachments);
+    if (r.details) note("Reporter said: ", r.details);
+    if (r.sender_open > 1) note("Open reports against @" + r.sender + ": ", String(r.sender_open));
+    const actions = document.createElement("div");
+    actions.className = "actions";
+    actions.style.marginTop = "12px";
+    if (r.status === "open") {
+      const act = async (action, confirmText) => {
+        if (confirmText && !confirm(confirmText)) return;
+        actions.querySelectorAll("button").forEach((b) => (b.disabled = true));
+        try {
+          reportsRender(await call("/api/admin/reports/" + r.id + "/resolve", "POST", { action }));
+          reportsSay("Done.");
+        } catch (err) { reportsSay(err.message, "bad"); actions.querySelectorAll("button").forEach((b) => (b.disabled = false)); }
+      };
+      const del = document.createElement("button");
+      del.textContent = "Delete message";
+      del.onclick = () => act("delete", "Delete this message for everyone?");
+      const ban = document.createElement("button");
+      ban.className = "danger";
+      ban.textContent = "Ban sender";
+      ban.onclick = () => act("ban", "Ban @" + r.sender + "? This deletes their account and everything they own.");
+      const dismiss = document.createElement("button");
+      dismiss.className = "ghost";
+      dismiss.textContent = "Dismiss";
+      dismiss.onclick = () => act("dismiss");
+      actions.append(del, ban, dismiss);
+    } else {
+      const done = document.createElement("span");
+      done.className = "muted";
+      done.textContent = (r.status === "dismissed" ? "Dismissed" : "Handled") + (r.resolution && r.resolution !== "Dismissed" ? " – " + r.resolution : "");
+      actions.append(done);
+    }
+    box.append(actions);
+    list.append(box);
+  });
+}
+async function loadReports() {
+  try { reportsRender(await call("/api/admin/reports?status=" + $("reportsFilter").value)); }
+  catch (err) { reportsSay(err.message, "bad"); }
+}
+$("reportsFilter").onchange = loadReports;
+$("reportsRefreshBtn").onclick = loadReports;
+$("reportsDismissAllBtn").onclick = async () => {
+  if (!confirm("Dismiss ALL open reports? Nothing gets deleted or banned.")) return;
+  try { const d = await call("/api/admin/reports/dismiss-all", "POST"); reportsRender(d); reportsSay("Dismissed " + d.dismissed + " report(s)."); }
+  catch (err) { reportsSay(err.message, "bad"); }
+};
+loadReports();
+
+// ---------------------------------------------------------------- password reset code
+$("pwBtn").onclick = async () => {
+  const tag = $("pwTag").value.trim().replace(/^@/, "");
+  if (!tag) return;
+  const out = $("pwResult");
+  try {
+    const data = await call("/api/admin/password-reset", "POST", { tag });
+    out.className = "result";
+    out.textContent = "Code for @" + tag + ": " + data.code + "  (valid for " + Math.round(data.expires_in / 60) + " minutes, works once)";
+  } catch (err) { out.className = "result bad"; out.textContent = err.message; }
+};
+
+// ---------------------------------------------------------------- moderators
+function modsRender(data) {
+  const list = $("modsList");
+  list.replaceChildren();
+  $("modsManage").hidden = !data.can_manage;
+  if (!data.mods.length) {
+    const none = document.createElement("div");
+    none.className = "muted";
+    none.textContent = "No moderators yet.";
+    list.append(none);
+    return;
+  }
+  data.mods.forEach((m) => {
+    const row = document.createElement("div");
+    row.className = "row";
+    const name = document.createElement("span");
+    name.textContent = "@" + m.tag + (m.display && m.display !== m.tag ? " (" + m.display + ")" : "");
+    row.append(name);
+    if (data.can_manage) {
+      const rm = document.createElement("button");
+      rm.className = "ghost small";
+      rm.textContent = "Remove";
+      rm.onclick = async () => {
+        if (!confirm("Remove @" + m.tag + " as moderator?")) return;
+        try { modsRender(await call("/api/admin/mods/" + encodeURIComponent(m.tag), "DELETE")); $("modResult").textContent = ""; }
+        catch (err) { $("modResult").className = "result bad"; $("modResult").textContent = err.message; }
+      };
+      row.append(rm);
+    }
+    list.append(row);
+  });
+}
+async function loadMods() {
+  try { modsRender(await call("/api/admin/mods")); }
+  catch (err) { $("modResult").className = "result bad"; $("modResult").textContent = err.message; }
+}
+$("modAddBtn").onclick = async () => {
+  const tag = $("modTag").value.trim().replace(/^@/, "");
+  if (!tag) return;
+  try {
+    modsRender(await call("/api/admin/mods", "POST", { tag }));
+    $("modTag").value = "";
+    $("modResult").className = "result";
+    $("modResult").textContent = "@" + tag + " is now a moderator.";
+  } catch (err) { $("modResult").className = "result bad"; $("modResult").textContent = err.message; }
+};
+loadMods();
+
+load();
+
+</script>
+<script>
+// ---------------------------------------------------------------- reported OpenTube videos, posts and lives
+(function () {
+  const list = $("tubeReportsList"), out = $("tubeReportsResult");
+  const say = (t, bad) => { out.className = "result" + (bad ? " bad" : ""); out.textContent = t; };
+  const mk = (tag, css, text) => { const e = document.createElement(tag); if (css) e.style.cssText = css; if (text !== undefined) e.textContent = text; return e; };
+  function item(title, sub, reports, actions) {
+    const box = mk("div", "border:1px solid var(--line);background:var(--card-2);border-radius:12px;padding:14px;margin:12px 0;");
+    box.append(mk("b", "color:var(--head)", title), mk("div", "", sub));
+    box.lastChild.className = "muted";
+    reports.forEach((r) => { const d = mk("div", "margin-top:6px", "@" + r.tag + ": " + r.reason); box.append(d); });
+    const row = mk("div", "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap");
+    actions.forEach(([label, fn, red]) => {
+      const b = mk("button", "", label); b.className = red ? "danger" : "ghost";
+      b.onclick = async () => { b.disabled = true; try { await fn(); say("Done."); await load(); } catch (e) { say(e.message, true); b.disabled = false; } };
+      row.append(b);
+    });
+    box.append(row); return box;
+  }
+  async function load() {
+    let data;
+    try { data = await call("/api/admin/tube-reports"); } catch (e) { say(e.message, true); return; }
+    const total = data.posts.length + data.lives.length;
+    $("tubeReportsBadge").textContent = total ? "(" + total + " open)" : "";
+    list.replaceChildren();
+    if (!total) { list.append(mk("p", "", "No reports here.")); list.lastChild.className = "muted"; return; }
+    data.lives.forEach((l) => list.append(item("LIVE: " + l.title, "@" + l.owner + " - channel " + l.channel.title + " (@" + l.channel.handle + ")", l.reports, [
+      ["End live now", () => call("/api/admin/tube-lives/" + l.id + "/end", "POST"), true],
+      ["Dismiss reports", () => call("/api/admin/tube-lives/" + l.id + "/dismiss", "POST")]])));
+    data.posts.forEach((p) => {
+      const a = mk("a", "margin-left:8px", "Open"); a.href = "/opentube#/watch/" + p.post_id; a.target = "_blank";
+      const it = item((p.video ? "Video" : "Post") + ": " + (p.text.split("\n")[0] || "(no title)"), "@" + p.owner + " - channel " + p.channel + " (@" + p.handle + ")", p.reports, [
+        ["Delete " + (p.video ? "video" : "post"), () => { if (!confirm("Delete this " + (p.video ? "video" : "post") + "?")) throw new Error("Cancelled"); return call("/api/admin/tube-reports/" + p.post_id + "/delete", "POST"); }, true],
+        ["Dismiss reports", () => call("/api/admin/tube-reports/" + p.post_id + "/dismiss", "POST")]]);
+      it.firstChild.append(a); list.append(it);
+    });
+  }
+  $("tubeReportsRefresh").onclick = load;
+  load(); setInterval(load, 30000);
+})();
+</script>
+<script>
+/* Tabs: one group of cards at a time, so the panel stays short. */
+(function () {
+  const TABS = {
+    "Overview": ["Site update", "Suspend OpenChat", "Backup", "Disk", "Usage", "Accounts", "Apps"],
+    "People": ["Registration requests", "Groups", "Ban accounts", "Ban or mute (keep account)", "Banned tags", "Ban appeals", "Blue ticks", "Administrators", "Moderators", "Password reset code", "Reset two-factor"],
+    "Moderation": ["Censor alerts", "Word censor", "Reported messages", "Reported OpenTube"],
+    "Bots & AI": ["NexoAI", "Custom bots", "OpenChat bot", "OpenChat announcement", "NexoAI profile picture", "Claude", "Claude status", "AI Fights", "Troll", "Site music"],
+    "Danger": ["Delete data"]
+  };
+  const names = Object.keys(TABS);
+  const tabOf = (title) => names.find((n) => TABS[n].some((t) => title === t || title.startsWith(t + " (")) ) || "Overview";
+  const cards = [...document.querySelectorAll(".card")].map((card) => {
+    const h = card.querySelector("h2");
+    const title = h ? (h.firstChild ? h.firstChild.textContent : h.textContent).trim() : "";
+    return { card, tab: tabOf(title) };
+  });
+  const bar = document.createElement("div");
+  bar.id = "tabs";
+  const top = document.querySelector(".top");
+  top.parentNode.insertBefore(bar, top.nextSibling);
+  function pick(name) {
+    cards.forEach((c) => c.card.classList.toggle("tab-off", c.tab !== name));
+    [...bar.children].forEach((b) => b.classList.toggle("on", b.textContent === name));
+    try { sessionStorage.setItem("adminTab", name); } catch (e) { /* ignore */ }
+    window.scrollTo(0, 0);
+  }
+  names.forEach((n) => { const b = document.createElement("button"); b.type = "button"; b.textContent = n; b.onclick = () => pick(n); bar.append(b); });
+  let start = "Overview";
+  try { const v = sessionStorage.getItem("adminTab"); if (names.includes(v)) start = v; } catch (e) { /* ignore */ }
+  pick(start);
+})();
+</script>
+</body>
+</html>

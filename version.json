@@ -1,0 +1,36 @@
+{
+  "version": "2.0.0",
+  "released": "2026-12-07T18:00:00Z",
+  "notes": "OpenChat 2.0.0 for OpenChatOS and Linux. Flatpak is preferred; powerpc uses the tarball.",
+  "release_url": "https://github.com/fabriciocifuentes26-ctrl/openchat-linux/releases/download/v2.0.0",
+  "assets": {
+    "x86_64": {
+      "flatpak": "OpenChat-x64.flatpak",
+      "flatpak_sha256": "a86a53baa32b1face953843d99740012563c281e67009290cd03106fe82fe8f1",
+      "rpm": "OpenChat-x64.rpm",
+      "rpm_sha256": "dbe3389c9e81277a49df7b542da18aa2161c89fb7f3c0fd3942be5acd66f764e",
+      "deb": "OpenChat-x64.deb",
+      "deb_sha256": "a4724765c9298593d358f27d0ed47dfe67b4ae2b4b5382d60fb64e945f7360f6",
+      "appimage": "OpenChat-x64.AppImage",
+      "appimage_sha256": "825bc37903dffaaa4391a5b24d6937f7781bbcf68c8e6269b6313553bf75dada"
+    },
+    "arm64": {
+      "flatpak": "OpenChat-arm64.flatpak",
+      "flatpak_sha256": "863d7e21d9fcefc42102029b89ead9f9407d6321b6250cf4ae66088af6447f9e",
+      "rpm": "OpenChat-arm64.rpm",
+      "rpm_sha256": "113ee00d2a0739c179c73bbbfba17719dbbd1f014dd1865532dde268bd24a868",
+      "deb": "OpenChat-arm64.deb",
+      "deb_sha256": "160bc7982f2d9d1f37e8d5961a53d00edab72cee534744510de499f03c7567b1",
+      "appimage": "OpenChat-arm64.AppImage",
+      "appimage_sha256": "a665bd734bb8fce79bf403194640a4b574725f14d551feb8d49e4d1ddcd8a6a8"
+    },
+    "powerpc": {
+      "tar": "OpenChat-linux-powerpc.tar.gz",
+      "tar_sha256": "69881a0c3ab264e501a094f1a7b47464a5d184a3c3345f2296b299576cdc04de",
+      "rpm": "OpenChat-powerpc.rpm",
+      "rpm_sha256": "290cf946d11fd05ec8b65bb97e051d1a4d761ca1648c7d1b681fde6db5f30a63",
+      "deb": "OpenChat-powerpc.deb",
+      "deb_sha256": "720a7b5b0b7125a57a4d9864a811ab14b9f6b747e5a7d75b7e85d0ea41a0279f"
+    }
+  }
+}
