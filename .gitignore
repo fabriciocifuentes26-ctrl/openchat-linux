@@ -12,6 +12,7 @@ __pycache__/
 /saved_udid_banned_users.json
 /.credential-blocklist.key
 /chat.db*
+/chat.json
 /dm.json
 /friends.json
 /notifications.json
