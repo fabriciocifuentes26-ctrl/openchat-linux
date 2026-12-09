@@ -7,6 +7,8 @@
     "x86_64": {
       "flatpak": "OpenChat-x64.flatpak",
       "flatpak_sha256": "a86a53baa32b1face953843d99740012563c281e67009290cd03106fe82fe8f1",
+      "tar": "OpenChat-linux-x86_64.tar.gz",
+      "tar_sha256": "7934693b615d6b25e9024e15d898426d98a05fc44057a69c1b836967afa5d208",
       "rpm": "OpenChat-x64.rpm",
       "rpm_sha256": "dbe3389c9e81277a49df7b542da18aa2161c89fb7f3c0fd3942be5acd66f764e",
       "deb": "OpenChat-x64.deb",
@@ -17,6 +19,8 @@
     "arm64": {
       "flatpak": "OpenChat-arm64.flatpak",
       "flatpak_sha256": "863d7e21d9fcefc42102029b89ead9f9407d6321b6250cf4ae66088af6447f9e",
+      "tar": "OpenChat-linux-arm64.tar.gz",
+      "tar_sha256": "3084c9ed405b952035643337aafb659a8a4380d602ac1e2586c8b6eb5e191553",
       "rpm": "OpenChat-arm64.rpm",
       "rpm_sha256": "113ee00d2a0739c179c73bbbfba17719dbbd1f014dd1865532dde268bd24a868",
       "deb": "OpenChat-arm64.deb",
