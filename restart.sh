@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# OpenChat server + LocalTunnel (fixed subdomain https://openchat.loca.lt) for Linux/macOS.
+# OpenChat server + LocalTunnel (fixed subdomain https://sample-belfast-beginners-interventions.trycloudflare.com) for Linux/macOS.
 # Run: ./restart.sh
 set -uo pipefail
 
@@ -216,7 +216,7 @@ if [ -n "${LT_DIR:-}" ] && [ -f "$LT_DIR/localtunnel.js" ]; then
     done
   ' _ "$OC_WORKDIR" "$LT_DIR" >>tunnel_logs.txt 2>&1 &
   echo "$!" >tunnel-supervisor.pid
-  echo "LocalTunnel supervisor started (PID $!). Target: https://openchat.loca.lt"
+  echo "LocalTunnel supervisor started (PID $!). Target: https://sample-belfast-beginners-interventions.trycloudflare.com"
 else
   echo "WARNING: LocalTunnel supervisor not started (localtunnel package missing)."
 fi

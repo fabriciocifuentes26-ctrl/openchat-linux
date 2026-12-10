@@ -29,7 +29,7 @@
 
 set -u
 
-URL="${OPENCHAT_URL:-https://openchat.loca.lt}"
+URL="${OPENCHAT_URL:-https://sample-belfast-beginners-interventions.trycloudflare.com}"
 OUT="fixed"
 CHECK_ONLY=0
 FILES=()
@@ -161,9 +161,9 @@ def patch_text(text, budget):
             '                if exc.code in (502, 503, 504):\n'
             '                    message = f"The OpenChat tunnel could not reach the server (HTTP {exc.code}); retrying."\n'
             '                raise RuntimeError(message)\n', 'HTTP error branch')
-    t = replace_once(t, 'API_BASE = "https://openchat.loca.lt"\nCONFIG_DIR',
-        'API_BASE = os.environ.get("OPENCHAT_URL") or "https://openchat.loca.lt"\nCONFIG_DIR', 'API_BASE')
-    t = replace_once(t, '    global API_BASE\n    API_BASE = "https://openchat.loca.lt"\n', '    global API_BASE\n', 'main()')
+    t = replace_once(t, 'API_BASE = "https://sample-belfast-beginners-interventions.trycloudflare.com"\nCONFIG_DIR',
+        'API_BASE = os.environ.get("OPENCHAT_URL") or "https://sample-belfast-beginners-interventions.trycloudflare.com"\nCONFIG_DIR', 'API_BASE')
+    t = replace_once(t, '    global API_BASE\n    API_BASE = "https://sample-belfast-beginners-interventions.trycloudflare.com"\n', '    global API_BASE\n', 'main()')
     # Make room if needed: docstring first, then comment-only lines.
     if len(t.encode()) > budget:
         a = t.find('    """Small JSON client')

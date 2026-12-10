@@ -8,7 +8,7 @@ namespace OpenChat
 {
     class StoredConfig
     {
-        public string baseUrl = "https://openchat.loca.lt";
+        public string baseUrl = "https://sample-belfast-beginners-interventions.trycloudflare.com";
         public string token = "";
         public string accent = "violet";
         public bool anim = true;
@@ -57,7 +57,7 @@ namespace OpenChat
                     if (c != null)
                     {
                         if (c.notes == null) c.notes = new Dictionary<string, string>();
-                        if (string.IsNullOrEmpty(c.baseUrl)) c.baseUrl = "https://openchat.loca.lt";
+                        if (string.IsNullOrEmpty(c.baseUrl)) c.baseUrl = "https://sample-belfast-beginners-interventions.trycloudflare.com";
                         return c;
                     }
                 }

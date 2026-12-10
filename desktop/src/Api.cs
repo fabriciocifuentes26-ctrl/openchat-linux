@@ -26,7 +26,7 @@ namespace OpenChat
 
         public Api(string baseUrl, string token)
         {
-            BaseUrl = string.IsNullOrEmpty(baseUrl) ? "https://openchat.loca.lt" : baseUrl.TrimEnd('/');
+            BaseUrl = string.IsNullOrEmpty(baseUrl) ? "https://sample-belfast-beginners-interventions.trycloudflare.com" : baseUrl.TrimEnd('/');
             Token = token ?? "";
         }
 
@@ -458,7 +458,7 @@ namespace OpenChat
 
     static class ImageCache
     {
-        public static string BaseUrl = "https://openchat.loca.lt";
+        public static string BaseUrl = "https://sample-belfast-beginners-interventions.trycloudflare.com";
         private static readonly Dictionary<string, Bitmap> Mem = new Dictionary<string, Bitmap>();
         private static readonly Dictionary<string, List<Action<string>>> Loading = new Dictionary<string, List<Action<string>>>();
         private static readonly Dictionary<string, DateTime> FailedAt = new Dictionary<string, DateTime>();
