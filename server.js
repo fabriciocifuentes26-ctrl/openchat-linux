@@ -381,7 +381,34 @@ function validAttachment(value) {
   if (!fs.existsSync(path.join(ATTACHMENT_DIR, id))) return null;
   return { id, name: String(value.name || 'attachment').slice(0, 240), size: Math.max(0, Number(value.size) || 0), type: String(value.type || 'application/octet-stream').slice(0, 120), url: `/api/attachments/${id}?name=${encodeURIComponent(String(value.name || 'attachment').slice(0, 240))}&type=${encodeURIComponent(String(value.type || 'application/octet-stream').slice(0, 120))}` };
 }
-// Premade Giphy GIFs. The server only downloads these known, safe IDs, so the app needs no Giphy API key.
+const ATTACHMENT_META_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'attachments-meta.json');
+function loadAttachmentMeta() {
+  try {
+    const data = readJson(ATTACHMENT_META_FILE, {});
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch { return {}; }
+}
+function rememberAttachment(id, meta) {
+  try {
+    const all = loadAttachmentMeta();
+    all[id] = {
+      name: String(meta.name || 'attachment').slice(0, 240),
+      type: String(meta.type || 'application/octet-stream').slice(0, 120),
+      ownerId: meta.ownerId || null,
+      createdAt: Number(meta.createdAt) || Date.now(),
+    };
+    const keys = Object.keys(all);
+    if (keys.length > 2000) {
+      keys.sort((a, b) => Number(all[a]?.createdAt || 0) - Number(all[b]?.createdAt || 0));
+      for (const key of keys.slice(0, keys.length - 2000)) delete all[key];
+    }
+    writeJson(ATTACHMENT_META_FILE, all);
+  } catch {}
+}
+function attachmentUrl(id, name, type) {
+  return `/api/attachments/${id}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`;
+}
+// Premade Giphy GIFs. Each entry is a known, safe Giphy ID.
 const GIPHY_PREMADE = [
   { id: '3o6ZtaO9BZHcOjmErm', label: 'Happy dog' },
   { id: 'xT0xeJpnrWC4XWblEk', label: 'Mind blown' },
@@ -394,16 +421,57 @@ const GIPHY_PREMADE = [
   { id: '26BRuo6sLetdllPAQ', label: 'Peeking' },
 ];
 const GIPHY_MAX_BYTES = 20 * 1024 * 1024;
+const GIPHY_ID_RE = /^[A-Za-z0-9]{5,40}$/;
+const GIPHY_API_KEY = String(process.env.GIPHY_API_KEY || '').trim() || 'sXpGFDGZs0Dv1mmNFvYaGUvYwKX0PWIh';
+const GIPHY_ALLOWED_RATINGS = new Set(['g', 'pg', 'pg-13']);
+const GIPHY_PAGE_SIZE = 24;
+const GIPHY_MAX_OFFSET = 4999;
 const giphySendRateLimit = signedInRateLimit('giphy-send', 30, 60 * 1000);
+const giphySearchRateLimit = signedInRateLimit('giphy-search', 60, 60 * 1000);
+function giphyGifFromItem(item) {
+  const id = String(item?.id || '');
+  if (!GIPHY_ID_RE.test(id)) return null;
+  const rating = String(item?.rating || 'pg-13').toLowerCase();
+  if (!GIPHY_ALLOWED_RATINGS.has(rating)) return null;
+  const label = String(item?.title || '').replace(/\s+/g, ' ').trim().slice(0, 100) || 'Giphy GIF';
+  return { id, label, preview: `https://media.giphy.com/media/${id}/100w.gif` };
+}
 app.get('/api/giphy/premade', (req, res) => {
   const me = chatUser(req, res); if (!me) return;
   res.json({ success: true, gifs: GIPHY_PREMADE.map(g => ({
     id: g.id, label: g.label, preview: `https://media.giphy.com/media/${g.id}/100w.gif`,
   })) });
 });
+app.get('/api/giphy/search', giphySearchRateLimit, async (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  const q = String(req.query.q || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+  if (!q) return res.status(400).json({ success: false, message: 'Type something to search for.' });
+  const offset = Math.max(0, Math.min(GIPHY_MAX_OFFSET, Number.parseInt(req.query.offset, 10) || 0));
+  try {
+    const url = new URL('https://api.giphy.com/v1/gifs/search');
+    url.searchParams.set('api_key', GIPHY_API_KEY);
+    url.searchParams.set('q', q);
+    url.searchParams.set('limit', String(GIPHY_PAGE_SIZE));
+    url.searchParams.set('offset', String(offset));
+    url.searchParams.set('rating', 'pg-13');
+    url.searchParams.set('lang', 'en');
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000), headers: { Accept: 'application/json' } });
+    if (!response.ok) return res.status(502).json({ success: false, message: 'Giphy search is not available right now.' });
+    const payload = await response.json();
+    const gifs = (Array.isArray(payload?.data) ? payload.data : []).map(giphyGifFromItem).filter(Boolean);
+    const pagination = payload?.pagination || {};
+    const count = Number(pagination.count) || gifs.length;
+    const total = Number(pagination.total_count) || 0;
+    const nextOffset = offset + count;
+    res.json({ success: true, gifs, nextOffset, hasMore: count > 0 && nextOffset < Math.min(total, GIPHY_MAX_OFFSET) });
+  } catch {
+    res.status(502).json({ success: false, message: 'Giphy search is not available right now.' });
+  }
+});
 app.post('/api/giphy/send', giphySendRateLimit, express.json({ limit: '4kb' }), async (req, res) => {
   const me = chatUser(req, res); if (!me) return;
-  const gif = GIPHY_PREMADE.find(g => g.id === String(req.body?.id || ''));
+  const gifId = String(req.body?.id || '');
+  const gif = GIPHY_PREMADE.find(g => g.id === gifId) || (GIPHY_ID_RE.test(gifId) ? { id: gifId, label: 'Giphy GIF' } : null);
   if (!gif) return res.status(400).json({ success: false, message: 'Unknown GIF.' });
   try {
     const response = await fetch(`https://media.giphy.com/media/${gif.id}/giphy.gif`, { signal: AbortSignal.timeout(20000) });
@@ -416,14 +484,16 @@ app.post('/api/giphy/send', giphySendRateLimit, express.json({ limit: '4kb' }), 
     const attId = crypto.randomBytes(24).toString('hex');
     fs.writeFileSync(path.join(ATTACHMENT_DIR, attId), buf, { mode: 0o600, flag: 'wx' });
     const name = `giphy-${gif.id}.gif`;
-    res.json({ success: true, attachment: { id: attId, name, size: buf.length, type: 'image/gif', url: `/api/attachments/${attId}?name=${encodeURIComponent(name)}&type=${encodeURIComponent('image/gif')}` } });
+    rememberAttachment(attId, { name, type: 'image/gif', ownerId: me.id, createdAt: Date.now() });
+    res.json({ success: true, attachment: { id: attId, name, size: buf.length, type: 'image/gif', url: attachmentUrl(attId, name, 'image/gif') } });
   } catch {
     res.status(502).json({ success: false, message: 'Giphy is not available right now.' });
   }
 });
 // Stream attachment bytes directly to disk; never buffer multi-gigabyte uploads.
 app.post('/api/attachments', (req, res, next) => {
-  const me = chatUser(req, res); if (!me) return;
+  const actor = actorUser(req, res); if (!actor) return;
+  const me = actor.account;
   const declared = Number(req.headers['content-length'] || 0);
   if (declared > MAX_ATTACHMENT_BYTES) return res.status(413).json({ success: false, message: 'Files must be 5 GB or smaller.' });
   const name = path.basename(String(req.query.name || 'attachment')).replace(/[\r\n\0]/g, '_').slice(0, 240) || 'attachment';
@@ -439,9 +509,54 @@ app.post('/api/attachments', (req, res, next) => {
   out.on('finish', () => {
     if (failed) { try { fs.unlinkSync(file); } catch {} return res.status(413).json({ success: false, message: 'Files must be 5 GB or smaller.' }); }
     const type = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 120);
-    res.json({ success: true, attachment: { id, name, size, type, url: `/api/attachments/${id}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}` } });
+    rememberAttachment(id, { name, type, ownerId: me.id, createdAt: Date.now() });
+    res.json({ success: true, attachment: { id, name, size, type, url: attachmentUrl(id, name, type) } });
   });
   req.pipe(out);
+});
+// Attachment API: list your uploads, read metadata, and delete files.
+app.get('/api/attachments', (req, res) => {
+  const actor = actorUser(req, res); if (!actor) return;
+  const me = actor.account;
+  const meta = loadAttachmentMeta();
+  const limit = Math.max(1, Math.min(200, Number.parseInt(req.query.limit, 10) || 100));
+  const attachments = Object.entries(meta)
+    .filter(([id, item]) => /^[a-f0-9]{48}$/.test(id) && item && item.ownerId === me.id)
+    .map(([id, item]) => {
+      let size = 0;
+      try { size = fs.statSync(path.join(ATTACHMENT_DIR, id)).size; } catch { return null; }
+      return { id, name: item.name || 'attachment', size, type: item.type || 'application/octet-stream', url: attachmentUrl(id, item.name || 'attachment', item.type || 'application/octet-stream'), createdAt: item.createdAt || null };
+    })
+    .filter(Boolean)
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+    .slice(0, limit);
+  res.json({ success: true, attachments });
+});
+app.get('/api/attachments/:id/info', (req, res) => {
+  const id = String(req.params.id || '');
+  if (!/^[a-f0-9]{48}$/.test(id)) return res.status(404).json({ success: false, message: 'Attachment not found.' });
+  let size;
+  try { size = fs.statSync(path.join(ATTACHMENT_DIR, id)).size; } catch { return res.status(404).json({ success: false, message: 'Attachment not found.' }); }
+  const meta = loadAttachmentMeta()[id] || {};
+  const name = String(meta.name || req.query.name || 'attachment').slice(0, 240);
+  const type = String(meta.type || req.query.type || 'application/octet-stream').slice(0, 120);
+  res.json({ success: true, attachment: { id, name, size, type, url: attachmentUrl(id, name, type), createdAt: meta.createdAt || null } });
+});
+app.delete('/api/attachments/:id', (req, res) => {
+  const actor = actorUser(req, res); if (!actor) return;
+  const me = actor.account;
+  const id = String(req.params.id || '');
+  if (!/^[a-f0-9]{48}$/.test(id)) return res.status(404).json({ success: false, message: 'Attachment not found.' });
+  const file = path.join(ATTACHMENT_DIR, id);
+  let exists = true;
+  try { fs.statSync(file); } catch { exists = false; }
+  const meta = loadAttachmentMeta();
+  const item = meta[id];
+  if (!exists && !item) return res.status(404).json({ success: false, message: 'Attachment not found.' });
+  if (!isAdminAccount(me) && (!item || item.ownerId !== me.id)) return res.status(403).json({ success: false, message: 'You can only delete your own attachments.' });
+  try { if (exists) fs.unlinkSync(file); } catch {}
+  if (item) { delete meta[id]; try { writeJson(ATTACHMENT_META_FILE, meta); } catch {} }
+  res.json({ success: true });
 });
 // Single "bytes=a-b" range -> {start,end}, or null when it cannot be satisfied.
 function parseByteRange(header, total) {

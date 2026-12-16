@@ -449,6 +449,7 @@ html[data-pref-glow="bright"] .rbtn.on{box-shadow:0 6px 24px rgba(var(--ar),.7)}
 .emoji-cell:hover{background:var(--panel3);transform:scale(1.12)}
 .gif-cell{width:64px;height:64px;font-size:36px}
 .gif-anim{animation:gifBob 1.1s ease-in-out infinite;display:inline-block}
+.giphy-search{display:flex;gap:6px;margin-bottom:8px}.giphy-search .input{flex:1;height:34px;padding:0 10px;font-size:12.5px}.giphy-search .btn{height:34px;padding:0 12px;border-radius:9px}
 .giphy-grid{display:grid;grid-template-columns:repeat(auto-fill,92px);gap:8px;max-height:250px;overflow-y:auto}
 .giphy-cell{width:92px;height:92px;border-radius:12px;overflow:hidden;background:var(--panel2);border:2px solid var(--line);display:flex;align-items:center;justify-content:center;padding:0}
 .giphy-cell:hover{border-color:var(--accent)}
@@ -1107,7 +1108,7 @@ button:active:not(.sw-c){transform:scale(.975)}
 @media (prefers-reduced-motion:reduce){.warn-card,.warn-card *,.warn-card *::after{animation-duration:.01s!important;animation-delay:0s!important}}
 
 /* ================= Profile book opening + magic + configurable ship effect ================= */
-.pcm.fxbook{overflow:visible;background:transparent;border:0;box-shadow:none;animation:none;padding:0;max-height:none;width:min(372px,100%)}
+.pcm.fxbook{overflow:visible;background:transparent;border:0;box-shadow:none;animation:none;padding:0;max-height:none;width:min(1180px,96vw)}
 .pc-stage{position:relative;perspective:1500px;--fx:#8b7bff;--fx2:#d9d2ff;--fx3:#0d0b1c;animation:fxStageIn .5s cubic-bezier(.2,.9,.3,1) both}
 .pc-page{position:relative;border-radius:22px;overflow-x:hidden;overflow-y:auto;max-height:calc(100dvh - 40px);scrollbar-width:thin;
   background:linear-gradient(180deg,rgba(8,10,14,.93),color-mix(in srgb,var(--fx3) 86%,#000));
@@ -2351,18 +2352,39 @@ function toggleEmojiPanel(kind) {
         if (inp) { inp.value = b.dataset.gif; sendMsg(); }
       });
     } else {
-      body.innerHTML = '<div class="giphy-note">Loading Giphy GIFs…</div>';
-      api('/api/giphy/premade').then(j => {
-        if (pop.dataset.kind !== 'gif' || pop.dataset.gifTab !== 'giphy' || !$('#gifTabBody', pop)) return;
-        if (!j.success || !Array.isArray(j.gifs) || !j.gifs.length) { body.innerHTML = '<div class="giphy-note">Giphy GIFs are not available right now.</div>'; return; }
-        body.innerHTML = `<div class="giphy-grid">${j.gifs.map(g => `<button class="giphy-cell" data-giphy="${esc(g.id)}" title="${esc(g.label || 'Giphy GIF')}"><img src="${esc(g.preview)}" alt="${esc(g.label || 'Giphy GIF')}" loading="lazy"></button>`).join('')}</div>`;
-        body.querySelectorAll('[data-giphy]').forEach(b => b.onclick = async () => {
+      body.innerHTML = `<div class="giphy-search"><input id="giphySearchInput" class="input" type="search" maxlength="60" placeholder="Search Giphy GIFs…" autocomplete="off" aria-label="Search Giphy GIFs"><button class="btn" id="giphySearchBtn" type="button">Search</button></div><div id="giphyResults"><div class="giphy-note">Loading Giphy GIFs…</div></div>`;
+      const results = $('#giphyResults', body);
+      const searchInput = $('#giphySearchInput', body);
+      const alive = () => pop.dataset.kind === 'gif' && pop.dataset.gifTab === 'giphy' && $('#giphyResults', pop);
+      const renderGifs = (gifs, emptyText) => {
+        if (!gifs.length) { results.innerHTML = `<div class="giphy-note">${esc(emptyText)}</div>`; return; }
+        results.innerHTML = `<div class="giphy-grid">${gifs.map(g => `<button class="giphy-cell" data-giphy="${esc(g.id)}" title="${esc(g.label || 'Giphy GIF')}"><img src="${esc(g.preview)}" alt="${esc(g.label || 'Giphy GIF')}" loading="lazy"></button>`).join('')}</div>`;
+        results.querySelectorAll('[data-giphy]').forEach(b => b.onclick = async () => {
           if (b.disabled) return; b.disabled = true;
           await sendGiphyGif(b.dataset.giphy);
         });
-      }).catch(() => {
-        if (pop.dataset.kind === 'gif' && pop.dataset.gifTab === 'giphy') body.innerHTML = '<div class="giphy-note">Giphy GIFs are not available right now.</div>';
-      });
+      };
+      const loadPremade = () => {
+        results.innerHTML = '<div class="giphy-note">Loading Giphy GIFs…</div>';
+        api('/api/giphy/premade').then(j => {
+          if (!alive()) return;
+          if (!j.success || !Array.isArray(j.gifs) || !j.gifs.length) { results.innerHTML = '<div class="giphy-note">Giphy GIFs are not available right now.</div>'; return; }
+          renderGifs(j.gifs, 'Giphy GIFs are not available right now.');
+        }).catch(() => { if (alive()) results.innerHTML = '<div class="giphy-note">Giphy GIFs are not available right now.</div>'; });
+      };
+      const runSearch = () => {
+        const q = searchInput.value.trim();
+        if (!q) { loadPremade(); return; }
+        results.innerHTML = `<div class="giphy-note">Searching Giphy for “${esc(q)}”…</div>`;
+        api('/api/giphy/search?q=' + encodeURIComponent(q)).then(j => {
+          if (!alive()) return;
+          if (!j.success || !Array.isArray(j.gifs)) { results.innerHTML = `<div class="giphy-note">${esc(j.message || 'Giphy search is not available right now.')}</div>`; return; }
+          renderGifs(j.gifs, `No GIFs found for “${q}”.`);
+        }).catch(() => { if (alive()) results.innerHTML = '<div class="giphy-note">Giphy search is not available right now.</div>'; });
+      };
+      $('#giphySearchBtn', body).onclick = runSearch;
+      searchInput.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runSearch(); } });
+      loadPremade();
     }
   } else {
     pop.innerHTML = `<div class="fmt-bar" style="margin-bottom:0"><span style="font-weight:800;padding:7px 2px">Aa · Format</span>
