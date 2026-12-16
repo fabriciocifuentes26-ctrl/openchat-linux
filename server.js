@@ -5,6 +5,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { execFile, spawn } from 'child_process';
+import zlib from 'zlib';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -164,12 +165,31 @@ function sendAppIndex(res) {
 }
 
 // ---------- tiny JSON "database" ----------
+function parseSeedAccounts() {
+  const value = String(process.env.OPENCHAT_SEED_ACCOUNTS || '').trim();
+  if (!value) return null;
+  try {
+    let buf = Buffer.from(value, 'base64');
+    if (buf[0] === 0x1f && buf[1] === 0x8b) buf = zlib.gunzipSync(buf);
+    const parsed = JSON.parse(buf.toString('utf8'));
+    const accounts = Array.isArray(parsed) ? parsed : parsed?.accounts;
+    if (!Array.isArray(accounts)) throw new Error('missing accounts array');
+    return { accounts, sessions: {}, states: {} };
+  } catch {
+    throw new Error('OPENCHAT_SEED_ACCOUNTS is invalid; refusing to start with an empty account database.');
+  }
+}
 function loadDb() {
   let raw;
   try { raw = fs.readFileSync(ACCOUNTS_FILE, 'utf8'); }
   catch (err) {
-    if (err.code === 'ENOENT') return { accounts: [], sessions: {}, states: {} };
-    throw err;
+    if (err.code !== 'ENOENT') throw err;
+    const seed = parseSeedAccounts();
+    if (seed) {
+      writeJson(ACCOUNTS_FILE, seed);
+      return seed;
+    }
+    return { accounts: [], sessions: {}, states: {} };
   }
   const db = JSON.parse(raw);
   if (!db || typeof db !== 'object' || Array.isArray(db) ||
@@ -179,6 +199,13 @@ function loadDb() {
     throw new Error('accounts.json has an invalid structure; refusing to reset account data.');
   }
   const normalized = { accounts: db.accounts ?? [], sessions: db.sessions ?? {}, states: db.states ?? {} };
+  if (normalized.accounts.length === 0) {
+    const seed = parseSeedAccounts();
+    if (seed) {
+      writeJson(ACCOUNTS_FILE, seed);
+      return seed;
+    }
+  }
   // Revoke sessions from older versions because their bearer tokens were
   // stored in plaintext in accounts.json. Users sign in once after upgrading.
   let revokedLegacySessions = false;
