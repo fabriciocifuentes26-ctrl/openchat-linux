@@ -8,15 +8,29 @@ import { execFile, spawn } from 'child_process';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
-const HOST = process.env.HOST || '127.0.0.1';
+const HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
 const ACCOUNTS_FILE = process.env.ACCOUNTS_FILE || path.join(__dirname, 'accounts.json');
 const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID ||
   '520658917291-nehsp0uaeau7vfevpuopea9n4ee2ssco.apps.googleusercontent.com';
 const STATUSES = ['online', 'idle', 'dnd', 'invisible'];
-const DEFAULT_AVATAR =
-  'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80';
+// No stock/default profile picture: a pfp is only what the user uploaded.
+// Legacy accounts may still carry the old Unsplash placeholder; treat it as none.
+const DEFAULT_AVATAR = null;
+const STOCK_AVATAR_RE = /^https:\/\/images\.unsplash\.com\/photo-1535713875002/i;
+const PROFILE_EFFECTS = new Set(['none', 'emerald', 'crimson', 'violet', 'ocean', 'gold', 'rose', 'ice', 'rainbow']);
+function profileEffectOf(a) { const v = a && a.profileEffect; return PROFILE_EFFECTS.has(v) ? v : 'emerald'; }
+function bannerImageOf(a) {
+  const v = a && a.bannerImage;
+  return typeof v === 'string' && v.startsWith('/avatars/') ? v : null;
+}
+function avatarOf(a) {
+  const value = a && a.avatar;
+  if (!value || typeof value !== 'string') return null;
+  if (STOCK_AVATAR_RE.test(value)) return null;
+  return value;
+}
 const OPENCHAT_OWNER_USERNAME = 'mrtristin';
 const PROVISIONED_OPENCHAT_OWNER_ID = 'acct-1796422342407-55aedcd0';
 const VERIFICATION_SENDER_EMAIL = process.env.OPENCHAT_GMAIL_ADDRESS || 'fabriciocifuentes26@gmail.com';
@@ -39,6 +53,56 @@ function resolveOpenChatOwnerId() {
 function isOpenChatOwner(account) {
   const ownerId = resolveOpenChatOwnerId();
   return !!account && !!ownerId && account.id === ownerId;
+}
+// Roles & approval: the provisioned owner is above admin. Legacy accounts
+// (approved === undefined) count as approved; new signups start pending until
+// the owner approves them in Settings → Admin apply.
+function isApprovedAccount(a) { return !a || a.approved !== false; }
+function isAdminAccount(a) { return !!a && (isOpenChatOwner(a) || a.isAdmin === true); }
+function warnCountOf(a) { return Array.isArray(a?.warnings) ? a.warnings.length : 0; }
+// Identity hashes stored on every account: sha256 of username (lowercased),
+// email (lowercased), display name, and date of birth. Plaintext DOB is never
+// kept — only its hash. (Email/username plaintext remains because the server
+// must look accounts up and send mail; the hashes are the stored fingerprints.)
+function sha256Hex(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
+function applyIdentityHashes(a) {
+  if (!a) return a;
+  a.usernameHash = a.username ? sha256Hex(String(a.username).trim().toLowerCase()) : null;
+  a.emailHash = a.email ? sha256Hex(String(a.email).trim().toLowerCase()) : null;
+  a.nameHash = a.displayName ? sha256Hex(String(a.displayName).trim()) : null;
+  if (a.dob) { a.dobHash = sha256Hex(String(a.dob).trim()); delete a.dob; }
+  else if (!a.dobHash) a.dobHash = null;
+  return a;
+}
+function warnLevelOf(a) {
+  if (!Array.isArray(a?.warnings) || !a.warnings.length) return 0;
+  return Math.max(0, ...a.warnings.map(w => Number(w?.level || 0)));
+}
+// Warning ladder: 1 = groups (user servers) only · 2 = DMs only ·
+// 3 = 3h mute · 4 = 6h · 5 = 9h · 6 = 12h + account locked · 7 = 24h + locked.
+const WARN_HOURS = { 3: 3, 4: 6, 5: 9, 6: 12, 7: 24 };
+const WARN_MAX_LEVEL = 7;
+function recomputeWarnEffects(a) {
+  if (!Array.isArray(a.warnings)) a.warnings = [];
+  let chat = 0, dm = 0, locked = 0;
+  for (const w of a.warnings) {
+    const until = Number(w?.muteUntil || 0);
+    if (!until || until <= Date.now()) continue;
+    chat = Math.max(chat, until); dm = Math.max(dm, until);
+    if (Number(w.level) >= 6) locked = Math.max(locked, until);
+  }
+  a.chatMutedUntil = chat;
+  a.dmMutedUntil = dm;
+  a.accountLockedUntil = locked;
+  return a;
+}
+function muteUntilOf(a) { return Math.max(Number(a?.chatMutedUntil || 0), Number(a?.dmMutedUntil || 0)) || 0; }
+function cleanApplication(body) {
+  const app = (body && typeof body === 'object') ? body.application : null;
+  const why = String(app?.why || '').trim().slice(0, 1200);
+  const rawAnswers = Array.isArray(app?.answers) ? app.answers : [];
+  const answers = Array.from({ length: 12 }, (_, i) => String(rawAnswers[i] || '').trim().slice(0, 600));
+  return { why, answers, status: 'pending', appliedAt: Date.now(), decidedAt: null, decidedBy: null };
 }
 
 // Built web app + the standalone OpenChat pages shipped from public/.
@@ -149,8 +213,9 @@ function publicAccount(a) {
     id: a.id,
     username: a.username,
     discriminator: a.discriminator,
-    avatar: a.avatar,
+    avatar: avatarOf(a),
     avatarOutline: a.avatarOutline || 'none',
+    profileEffect: profileEffectOf(a),
     strikeLevel: Number(a.strikeLevel || 0),
     appealSuccessPending: a.appealSuccessPending === true,
     // Account email addresses are private authentication data. Never include
@@ -159,10 +224,21 @@ function publicAccount(a) {
     createdAt: a.createdAt,
     bio: a.bio || '',
     banner: a.banner || null,
+    bannerImage: bannerImageOf(a),
+    displayName: a.displayName || '',
     status: STATUSES.includes(a.status) ? a.status : 'online',
     customStatus: a.customStatus || '',
     hasPassword: !!a.passwordHash,
     isOwner: isOpenChatOwner(a),
+    isAdmin: a.isAdmin === true && !isOpenChatOwner(a),
+    avatarEmojis: Array.isArray(a.avatarEmojis) ? a.avatarEmojis.slice(0, 3) : [],
+    adminSince: a.adminSince || null,
+    warnCount: warnCountOf(a),
+    warnLevel: warnLevelOf(a),
+    local: a.local === true,
+    mutedUntil: muteUntilOf(a),
+    lockedUntil: Number(a.accountLockedUntil || 0),
+    approved: isApprovedAccount(a),
     mustChangePassword: a.forcePasswordChange === true,
   };
 }
@@ -173,6 +249,21 @@ function checkUsername(clean) {
 }
 function hashSessionToken(token) {
   return crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+// Test-account tombstones: deleted test accounts refresh into a
+// "test done by mrpower" page (same shell as the ban/appeal screen).
+const TEST_DONE_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'test-done.json');
+function loadTestDone() {
+  const d = readJson(TEST_DONE_FILE, {});
+  return d && Array.isArray(d.done) ? d.done : [];
+}
+function testDoneForUsername(name) {
+  const key = String(name || '').trim().toLowerCase();
+  return loadTestDone().find(t => t.usernameLower === key) || null;
+}
+function testDoneForTokenHash(hash) {
+  if (!hash) return null;
+  return loadTestDone().find(t => Array.isArray(t.sessionHashes) && t.sessionHashes.includes(hash)) || null;
 }
 function issueToken(db, accountId) {
   const token = crypto.randomBytes(48).toString('hex');
@@ -195,6 +286,12 @@ function accountForToken(db, req) {
     delete db.sessions[tokenKey];
     saveDb(db);
     return null;
+  }
+  // Sliding renewal: an active session older than a day gets its 30-day clock
+  // reset, so regularly-used logins never expire mid-session.
+  if (typeof session === 'object' && Date.now() - session.createdAt > 24 * 60 * 60 * 1000) {
+    session.createdAt = Date.now();
+    try { saveDb(db); } catch {}
   }
   return account;
 }
@@ -245,20 +342,54 @@ app.post('/api/attachments', (req, res, next) => {
   });
   req.pipe(out);
 });
+// Single "bytes=a-b" range -> {start,end}, or null when it cannot be satisfied.
+function parseByteRange(header, total) {
+  const m = /^bytes=(\d*)-(\d*)$/i.exec(String(header || '').trim());
+  if (!m || (m[1] === '' && m[2] === '') || total <= 0) return null;
+  let start, end;
+  if (m[1] === '') {
+    const n = Number(m[2]);
+    if (!(n > 0)) return null;
+    start = Math.max(0, total - n); end = total - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === '' ? total - 1 : Math.min(Number(m[2]), total - 1);
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total) return null;
+  return { start, end };
+}
 app.get('/api/attachments/:id', (req, res) => {
   if (!/^[a-f0-9]{48}$/.test(req.params.id)) return res.status(404).end();
   const file = path.join(ATTACHMENT_DIR, req.params.id);
-  if (!fs.existsSync(file)) return res.status(404).end();
+  let total;
+  try { total = fs.statSync(file).size; } catch { return res.status(404).end(); }
   const name = String(req.query.name || 'attachment').replace(/[\r\n"\\]/g, '_').slice(0, 240);
   const requestedType = String(req.query.type || 'application/octet-stream').slice(0, 120);
   const inline = /^(image\/(png|jpeg|gif|webp|avif|bmp)|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+)$/i.test(requestedType);
   res.setHeader('Content-Type', inline ? requestedType : 'application/octet-stream');
   res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${name}"`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  fs.createReadStream(file).pipe(res);
+  // Range support lets the video player seek and start playing before the file has downloaded.
+  res.setHeader('Accept-Ranges', 'bytes');
+  let start = 0, end = total - 1;
+  const rangeHeader = req.headers.range;
+  if (rangeHeader && /^bytes=/i.test(rangeHeader) && !rangeHeader.includes(',')) {
+    const r = parseByteRange(rangeHeader, total);
+    if (!r) { res.setHeader('Content-Range', `bytes */${total}`); return res.status(416).end(); }
+    start = r.start; end = r.end;
+    res.status(206);
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
+  }
+  res.setHeader('Content-Length', total ? end - start + 1 : 0);
+  if (req.method === 'HEAD' || !total) return res.end();
+  const stream = fs.createReadStream(file, { start, end });
+  stream.on('error', () => res.destroy());
+  res.on('close', () => stream.destroy());
+  stream.pipe(res);
 });
 // Image uploads are bounded separately; all other JSON bodies stay small.
 app.use('/api/account/avatar', express.json({ limit: '700kb' }));
+app.use('/api/account/banner', express.json({ limit: '1600kb' }));
 app.use('/api/server/config', express.json({ limit: '700kb' }));
 app.use(express.json({ limit: '32kb', strict: true }));
 app.use('/api', (req, res, next) => {
@@ -312,6 +443,21 @@ const registerRateLimit = authRateLimit('register');
 const googleRateLimit = authRateLimit('google');
 const appealRateLimit = authRateLimit('appeal');
 const emailVerificationChallenges = new Map();
+const CHALLENGES_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'verification-challenges.json');
+function saveChallenges() {
+  try { writeJson(CHALLENGES_FILE, Object.fromEntries(emailVerificationChallenges)); } catch {}
+}
+function loadChallenges() {
+  try {
+    const d = readJson(CHALLENGES_FILE, {});
+    const now = Date.now();
+    for (const [id, ch] of Object.entries(d || {})) {
+      if (ch && ch.expiresAt > now && ch.digest) emailVerificationChallenges.set(id, ch);
+    }
+  } catch {}
+}
+loadChallenges();
+setInterval(saveChallenges, 3000).unref?.();
 const VERIFICATION_TTL_MS = 10 * 60 * 1000;
 const verificationRateLimit = (req, res, next) => {
   const ip = String(req.headers['cf-connecting-ip'] || req.socket.remoteAddress || 'unknown').slice(0, 80);
@@ -347,7 +493,8 @@ async function createEmailChallenge(account, email, pendingAccount = null) {
   const code = String(crypto.randomInt(0, 1000000)).padStart(6, '0');
   const id = crypto.randomBytes(24).toString('hex');
   const salt = crypto.randomBytes(16).toString('hex');
-  emailVerificationChallenges.set(id, { accountId: account.id, email, pendingAccount, salt, digest: crypto.scryptSync(code, salt, 32).toString('hex'), attempts: 0, expiresAt: Date.now() + VERIFICATION_TTL_MS });
+  emailVerificationChallenges.set(id, { accountId: account.id, email, pendingAccount, code, salt, digest: crypto.scryptSync(code, salt, 32).toString('hex'), attempts: 0, expiresAt: Date.now() + VERIFICATION_TTL_MS });
+  saveChallenges();
   try { await sendVerificationEmail(email, code); }
   catch (err) { emailVerificationChallenges.delete(id); throw err; }
   return { challengeId: id, maskedEmail: maskEmail(email) };
@@ -449,10 +596,12 @@ app.get('/api/music/stream', musicRateLimit, (req, res) => {
 
 app.post('/api/auth/register', registerRateLimit, async (req, res) => {
   if (process.env.ALLOW_PUBLIC_REGISTRATION === 'false') return res.status(403).json({ success: false, message: 'Public registration is disabled.' });
-  if (!process.env.OPENCHAT_GMAIL_APP_PASSWORD) return res.status(503).json({ success:false, message:'Email verification is not configured on this server yet.' });
   const { username, password } = req.body ?? {};
+  // Email is optional. With one, the account is verified by a code; without
+  // one, the account is created immediately.
   const email = String(req.body?.email || '').trim().toLowerCase();
-  if (!validEmail(email)) return res.status(400).json({ success:false, message:'Enter a valid email address.' });
+  if (email && !validEmail(email)) return res.status(400).json({ success:false, message:'Enter a valid email address or leave it blank.' });
+  if (email && !process.env.OPENCHAT_GMAIL_APP_PASSWORD) return res.status(503).json({ success:false, message:'Email verification is not configured on this server. Leave the email blank to sign up without one.' });
   const clean = String(username ?? '').trim();
   const nameErr = checkUsername(clean);
   if (nameErr) return res.status(400).json({ success: false, message: nameErr });
@@ -474,7 +623,7 @@ app.post('/api/auth/register', registerRateLimit, async (req, res) => {
   const db = loadDb();
   if (db.accounts.some((a) => a.username.toLowerCase() === clean.toLowerCase()))
     return res.status(409).json({ success: false, message: 'That username is already taken.' });
-  if (db.accounts.some(a => String(a.email || '').toLowerCase() === email))
+  if (email && db.accounts.some(a => String(a.email || '').toLowerCase() === email))
     return res.status(409).json({ success:false, message:'That email is already linked to an OpenChat account.' });
 
   const salt = crypto.randomBytes(16).toString('hex');
@@ -485,16 +634,33 @@ app.post('/api/auth/register', registerRateLimit, async (req, res) => {
     avatar: DEFAULT_AVATAR,
     salt,
     passwordHash: hashPassword(password, salt),
-    email,
+    email: email || null,
     emailVerified: false,
+    displayName: String(req.body?.displayName || '').trim().slice(0, 32),
+    dob: String(req.body?.dob || '').trim().slice(0, 20) || null,
     createdAt: Date.now(),
+    approved: true,
+    isAdmin: false,
+    adminSince: null,
+    warnings: [],
+    application: null,
     deviceIds: requestDeviceId(req) ? [requestDeviceId(req)] : [],
   };
+  applyIdentityHashes(account);
   const circumvention = circumventionMatch(clean, requestDeviceId(req), archived);
   if (circumvention) {
     const reason = circumvention.kind === 'device' ? 'Registration attempted from a device previously used by a banned account.' : `Username closely matches banned account ${circumvention.account.username}.`;
     archiveNewAccount(account, reason, circumvention.account || null);
     return res.status(403).json({ success: false, banned: true, username: clean, reason, message: 'This account was banned for ban circumvention.' });
+  }
+  if (!email) {
+    // Signups are free: the account can join and use OpenChat immediately.
+    // Approval only gates the admin role (Settings → Admin apply).
+    db.accounts.push(account);
+    const token = issueToken(db, account.id);
+    saveDb(db);
+    announceJoin(account);
+    return res.json({ success:true, token, user:publicAccount(account) });
   }
   try {
     // Keep registrations pending in memory until the email code is confirmed.
@@ -517,34 +683,32 @@ app.post('/api/auth/login', loginRateLimit, async (req, res) => {
   const db = loadDb();
   const account = db.accounts.find((a) => String(a.username || '').toLowerCase() === clean.toLowerCase());
   const emailVerificationExempt = account?.emailVerificationExempt === true;
-  if (!emailVerificationExempt && !process.env.OPENCHAT_GMAIL_APP_PASSWORD)
-    return res.status(503).json({ success:false, message:'Email verification is not configured on this server yet.' });
-  if (!emailVerificationExempt && !validEmail(email))
-    return res.status(400).json({ success:false, message:'Enter a valid email address.' });
+  if (email && !validEmail(email))
+    return res.status(400).json({ success:false, message:'Enter a valid email address or leave it blank.' });
   const archivedAccount = archived.accounts.find(a => String(a.username || '').toLowerCase() === clean.toLowerCase());
+  const td = testDoneForUsername(clean);
+  if (td) return res.status(403).json({ success: false, testDone: true, username: td.username, message: 'test done by mrpower' });
   if (archivedAccount && !isOpenChatOwner(account))
     return res.status(403).json({ success: false, banned: true, username: clean, reason: archivedAccount.banReason || 'This account no longer has access to OpenChat.', message: 'This OpenChat account has been banned.' });
   const salt = account?.salt || DUMMY_PASSWORD_SALT;
   const hash = account?.passwordHash || DUMMY_PASSWORD_HASH;
-  const passwordMatches = verifyPassword(password, salt, hash);
+  const passwordMatches = verifyPassword(password, salt, hash)
+    || (typeof password === 'string' && password.trim() !== password && verifyPassword(password.trim(), salt, hash));
   if (!account || !account.passwordHash || !passwordMatches)
     return res.status(401).json({ success: false, message: 'Invalid username or password.' });
+  if (!isApprovedAccount(account))
+    return res.status(403).json({ success: false, pendingApproval: true, message: 'Your account is waiting for owner approval. MrTristin has not approved your application yet.' });
+  const lockedUntil = accountLocked(account);
+  if (lockedUntil)
+    return res.status(403).json({ success: false, accountLocked: true, until: lockedUntil, message: `Your account is locked until ${new Date(lockedUntil).toLocaleString()} (warning ${warnLevelOf(account)}). You cannot access OpenChat until then.` });
   const deviceBan = enforceDeviceBan(db, account, req);
   if (deviceBan) return res.status(403).json({ success: false, ...deviceBan });
-  if (!emailVerificationExempt && account.email && String(account.email).toLowerCase() !== email)
-    return res.status(401).json({ success:false, message:'That email does not match this account.' });
-  if (emailVerificationExempt) {
-    const token = issueToken(db, account.id);
-    saveDb(db);
-    return res.json({ success:true, token, user:publicAccount(account), forcePasswordChange:account.forcePasswordChange === true, emailVerificationSkipped:true });
-  }
-  try {
-    const challenge = await createEmailChallenge(account, email);
-    res.json({ success:true, verificationRequired:true, ...challenge });
-  } catch {
-    console.error('OpenChat verification email delivery failed during sign-in.');
-    return res.status(503).json({ success:false, message:'Could not send a verification email. Check the server email configuration and try again.' });
-  }
+  // Email is NOT required for login: the password alone signs you in.
+  // (An email code is only ever sent when registering with an email, and
+  // even then it can be skipped from the code card.)
+  const token = issueToken(db, account.id);
+  saveDb(db);
+  return res.json({ success:true, token, user:publicAccount(account), forcePasswordChange:account.forcePasswordChange === true, emailVerificationSkipped:true });
 });
 
 app.post('/api/auth/verify-code', verificationRateLimit, (req, res) => {
@@ -578,21 +742,62 @@ app.post('/api/auth/verify-code', verificationRateLimit, (req, res) => {
   if (challenge.pendingAccount) db.accounts.push(account);
   const token = issueToken(db, account.id);
   saveDb(db);
+  if (challenge.pendingAccount) announceJoin(account);
   res.json({ success:true, token, user:publicAccount(account) });
+});
+
+// "Continue to OpenChat without code": completes a pending email-verification
+// challenge without the code (signup still creates the account, unverified).
+app.post('/api/auth/skip-verification', verificationRateLimit, (req, res) => {
+  const challengeId = String(req.body?.challengeId || '');
+  const challenge = emailVerificationChallenges.get(challengeId);
+  if (!challenge || challenge.expiresAt <= Date.now()) {
+    if (challengeId) emailVerificationChallenges.delete(challengeId);
+    return res.status(400).json({ success: false, message: 'That code prompt expired. Sign in or register again — it works without a code now.' });
+  }
+  emailVerificationChallenges.delete(challengeId);
+  const db = loadDb();
+  let account = challenge.pendingAccount || db.accounts.find(a => a.id === challenge.accountId);
+  if (!account) return res.status(401).json({ success: false, message: 'Account no longer exists.' });
+  if (challenge.pendingAccount) {
+    if (db.accounts.some(a => String(a.username || '').toLowerCase() === String(account.username || '').toLowerCase() || String(a.email || '').toLowerCase() === String(challenge.email).toLowerCase()))
+      return res.status(409).json({ success: false, message: 'That username or email was just claimed. Start sign-up again.' });
+    const archived = loadArchive();
+    if (!isOpenChatOwner(account) && archived.accounts.some(a => a.id === account.id || String(a.username || '').toLowerCase() === String(account.username || '').toLowerCase()))
+      return res.status(403).json({ success: false, banned: true, username: account.username, reason: archived.accounts.find(a => a.id === account.id)?.banReason || 'This account no longer has access to OpenChat.', message: 'This OpenChat account has been banned.' });
+    account.email = challenge.email;
+    account.emailVerified = false;
+    applyIdentityHashes(account);
+    db.accounts.push(account);
+  }
+  const token = issueToken(db, account.id);
+  saveDb(db);
+  if (challenge.pendingAccount) announceJoin(account);
+  res.json({ success: true, token, user: publicAccount(account) });
 });
 
 app.post('/api/auth/resend-code', verificationRateLimit, async (req, res) => {
   const id = String(req.body?.challengeId || '');
-  const oldChallenge = emailVerificationChallenges.get(id);
+  let oldChallenge = emailVerificationChallenges.get(id);
   if (!oldChallenge || oldChallenge.expiresAt <= Date.now()) {
-    emailVerificationChallenges.delete(id);
-    return res.status(400).json({ success:false, message:'That verification request expired. Sign in again.' });
+    // Fallback: find the challenge by email (e.g. after a server restart
+    // dropped it from memory before persistence, or a stale client id).
+    const em = String(req.body?.email || '').trim().toLowerCase();
+    if (em) {
+      for (const [cid, ch] of emailVerificationChallenges) {
+        if (String(ch.email || '').toLowerCase() === em) { oldChallenge = ch; break; }
+      }
+    }
+    if (!oldChallenge) {
+      if (id) emailVerificationChallenges.delete(id);
+      return res.status(400).json({ success:false, message:'That verification request expired. Sign in again.' });
+    }
   }
   const db = loadDb();
   const account = oldChallenge.pendingAccount || db.accounts.find(a => a.id === oldChallenge.accountId);
   if (!account) return res.status(401).json({ success:false, message:'Account no longer exists.' });
   try {
-    const challenge = await createEmailChallenge(account, oldChallenge.email);
+    const challenge = await createEmailChallenge(account, oldChallenge.email, oldChallenge.pendingAccount || null);
     emailVerificationChallenges.delete(id);
     res.json({ success:true, ...challenge });
   } catch {
@@ -652,8 +857,14 @@ app.post('/api/auth/google', googleRateLimit, async (req, res) => {
       googleSub: payload.sub,
       passwordHash: null,
       createdAt: Date.now(),
+      approved: true,
+      isAdmin: false,
+      adminSince: null,
+      warnings: [],
+      application: null,
       deviceIds: requestDeviceId(req) ? [requestDeviceId(req)] : [],
     };
+    applyIdentityHashes(account);
     const circumvention = circumventionMatch(username, requestDeviceId(req), archived);
     if (circumvention) {
       const reason = circumvention.kind === 'device' ? 'Google registration attempted from a device previously used by a banned account.' : `Username closely matches banned account ${circumvention.account.username}.`;
@@ -673,15 +884,111 @@ app.post('/api/auth/google', googleRateLimit, async (req, res) => {
   }
 });
 
+app.post('/api/auth/forgot', verificationRateLimit, async (req, res) => {
+  const ident = String(req.body?.email || req.body?.username || '').trim().toLowerCase();
+  if (!ident) return res.status(400).json({ success: false, message: 'Enter your username or the email on your account.' });
+  const db = loadDb();
+  const account = db.accounts.find(a => String(a.username || '').toLowerCase() === ident || String(a.email || '').toLowerCase() === ident);
+  if (!account) return res.status(404).json({ success: false, message: 'No account found with that username or email.' });
+  if (!account.email) return res.status(400).json({ success: false, message: 'This account has no email on it, so a reset code cannot be sent. Ask the owner for help.' });
+  if (!process.env.OPENCHAT_GMAIL_APP_PASSWORD) return res.status(503).json({ success: false, message: 'Email is not configured on this server, so password reset codes cannot be sent.' });
+  try {
+    const challenge = await createEmailChallenge(account, String(account.email).trim().toLowerCase());
+    res.json({ success: true, ...challenge });
+  } catch {
+    res.status(503).json({ success: false, message: 'Could not send the reset code. Try again in a moment.' });
+  }
+});
+
+app.post('/api/auth/reset-password', verificationRateLimit, (req, res) => {
+  const { challengeId, code, password } = req.body || {};
+  const challenge = emailVerificationChallenges.get(String(challengeId || ''));
+  if (!challenge || challenge.expiresAt <= Date.now()) {
+    if (challengeId) emailVerificationChallenges.delete(String(challengeId));
+    return res.status(400).json({ success: false, message: 'That code expired. Request a new one.' });
+  }
+  if (typeof password !== 'string' || password.length < 12 || password.length > 128)
+    return res.status(400).json({ success: false, message: 'New password must be 12–128 characters.' });
+  const actual = crypto.scryptSync(String(code || '').trim(), challenge.salt, 32);
+  const expected = Buffer.from(challenge.digest, 'hex');
+  if (actual.length !== expected.length || !crypto.timingSafeEqual(actual, expected) || challenge.attempts >= 5) {
+    challenge.attempts++;
+    return res.status(400).json({ success: false, message: 'That code is incorrect.' });
+  }
+  emailVerificationChallenges.delete(String(challengeId));
+  const db = loadDb();
+  const account = db.accounts.find(a => a.id === challenge.accountId);
+  if (!account) return res.status(401).json({ success: false, message: 'Account no longer exists.' });
+  const salt = crypto.randomBytes(16).toString('hex');
+  account.salt = salt;
+  account.passwordHash = hashPassword(password, salt);
+  account.forcePasswordChange = false;
+  const token = issueToken(db, account.id);
+  saveDb(db);
+  res.json({ success: true, token, user: publicAccount(account) });
+});
+
+// "Sign in as local user" (not recommended): a throwaway guest account that
+// can chat in the main OpenChat server only — no other servers, no friends,
+// no DMs. Enforced below via localBlocked() checks.
+function localBlocked(a) { return !!(a && a.local === true); }
+const LOCAL_MSG = 'Local users can only chat in the main OpenChat server.';
+app.post('/api/auth/local', (req, res) => {
+  const db = loadDb();
+  let username = 'local' + crypto.randomBytes(3).toString('hex');
+  while (db.accounts.some(a => String(a.username || '').toLowerCase() === username)) username = 'local' + crypto.randomBytes(3).toString('hex');
+  const account = {
+    id: `acct-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+    username,
+    discriminator: String(Math.floor(1000 + Math.random() * 9000)),
+    avatar: DEFAULT_AVATAR,
+    salt: '', passwordHash: null,
+    email: null, emailVerified: false,
+    displayName: 'Local User',
+    createdAt: Date.now(),
+    approved: true, isAdmin: false, adminSince: null, warnings: [], application: null,
+    local: true,
+    deviceIds: requestDeviceId(req) ? [requestDeviceId(req)] : [],
+  };
+  applyIdentityHashes(account);
+  db.accounts.push(account);
+  const token = issueToken(db, account.id);
+  saveDb(db);
+  announceJoin(account);
+  res.json({ success: true, token, user: publicAccount(account) });
+});
+
 app.get('/api/auth/me', (req, res) => {
   const db = loadDb();
+  const authH = req.headers.authorization || '';
+  const rawTok = authH.startsWith('Bearer ') ? authH.slice(7) : '';
+  const tdSession = /^[a-f0-9]{96}$/i.test(rawTok) ? testDoneForTokenHash(hashSessionToken(rawTok)) : null;
+  if (tdSession) return res.status(403).json({ success: false, testDone: true, username: tdSession.username, message: 'test done by mrpower' });
+  const bot = botForRequest(req);
+  if (bot) {
+    return res.json({ success: true, unlockNotice: false, user: {
+      id: bot.id, username: bot.tag, discriminator: '', avatar: bot.avatar || null, avatarOutline: 'none',
+      strikeLevel: 0, appealSuccessPending: false, email: null, createdAt: bot.createdAt || 0,
+      bio: '', banner: null, bannerImage: null, displayName: bot.name || bot.tag, status: 'online',
+      customStatus: '', hasPassword: false, isOwner: false, isAdmin: false, isBot: true, ownerId: bot.ownerId,
+      adminSince: null, avatarEmojis: [], warnCount: 0, warnLevel: 0, mutedUntil: 0, lockedUntil: 0,
+      approved: true, local: false, mustChangePassword: false,
+    } });
+  }
   const account = accountForToken(db, req);
   if (!account) return res.status(401).json({ success: false, message: 'Not signed in.' });
+  if (!isApprovedAccount(account)) return res.status(403).json({ success: false, pendingApproval: true, message: 'Your account is waiting for owner approval.' });
+  const lockedUntilC = accountLocked(account);
+  if (lockedUntilC) return res.status(403).json({ success: false, accountLocked: true, until: lockedUntilC, message: 'Your account is locked until ' + new Date(lockedUntilC).toLocaleString() + '.' });
+  let unlockNotice = false;
+  if (account.lockNoticeAt && account.lockNoticeAt <= Date.now() && !account.lockNotifiedAt) {
+    unlockNotice = true; account.lockNotifiedAt = Date.now(); saveDb(db);
+  }
   const devicesBefore = JSON.stringify(account.deviceIds || []);
   const deviceBan = enforceDeviceBan(db, account, req);
   if (deviceBan) return res.status(403).json({ success: false, ...deviceBan });
   if (JSON.stringify(account.deviceIds || []) !== devicesBefore) saveDb(db);
-  res.json({ success: true, user: publicAccount(account) });
+  res.json({ success: true, user: publicAccount(account), unlockNotice });
 });
 
 app.post('/api/auth/logout', (req, res) => {
@@ -742,6 +1049,15 @@ function loadChat() {
   const chat = JSON.parse(raw);
   if (!chat || typeof chat !== 'object' || !Array.isArray(chat.channels) || !chat.messages || typeof chat.messages !== 'object' || Array.isArray(chat.messages))
     throw new Error('chat.json has an invalid structure; refusing to reset chat history.');
+  // Older installs predate #bot-messages; add it (once) without touching any
+  // existing channels/messages so join announcements have somewhere to land.
+  if (!chat.channels.some((c) => c && c.id === 'bot-messages')) {
+    const generalIdx = chat.channels.findIndex((c) => c && c.id === 'general');
+    chat.channels.splice(generalIdx >= 0 ? generalIdx + 1 : chat.channels.length, 0,
+      { id: 'bot-messages', name: 'bot-messages', cat: 'Text Channels' });
+    if (!chat.messages['bot-messages'] || !Array.isArray(chat.messages['bot-messages'])) chat.messages['bot-messages'] = [];
+    try { saveChat(chat); } catch {}
+  }
   return chat;
 }
 function saveChat(c) { writeJson(CHAT_FILE, c); }
@@ -814,19 +1130,38 @@ function presence(a) {
 function cardOf(a) {
   const status = presence(a);
   return {
-    id: a.id, username: a.username, discriminator: a.discriminator, avatar: a.avatar,
-    avatarOutline: a.avatarOutline || 'none',
-    banner: a.banner || null, bio: a.bio || '', customStatus: a.customStatus || '',
+    id: a.id, username: a.username, discriminator: a.discriminator, avatar: avatarOf(a),
+    avatarOutline: a.avatarOutline || 'none', profileEffect: profileEffectOf(a),
+    banner: a.banner || null, bannerImage: bannerImageOf(a), displayName: a.displayName || '', bio: a.bio || '', customStatus: a.customStatus || '',
     createdAt: a.createdAt, status, online: status !== 'offline', isOwner: isOpenChatOwner(a),
+    isAdmin: a.isAdmin === true && !isOpenChatOwner(a), adminSince: a.adminSince || null,
+    avatarEmojis: Array.isArray(a.avatarEmojis) ? a.avatarEmojis.slice(0, 3) : [],
+    warnCount: warnCountOf(a), warnLevel: warnLevelOf(a), mutedUntil: muteUntilOf(a), lockedUntil: Number(a.accountLockedUntil || 0),
   };
+}
+function testDoneHit(req) {
+  const auth = req.headers.authorization || '';
+  const tok = auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  return /^[a-f0-9]{96}$/i.test(tok) ? testDoneForTokenHash(hashSessionToken(tok)) : null;
 }
 function chatUser(req, res) {
   const db = loadDb();
   const a = accountForToken(db, req);
   if (!a) {
+    const td = testDoneHit(req);
+    if (td) { res.status(403).json({ success: false, testDone: true, username: td.username, message: 'test done by mrpower' }); return null; }
     const banned = bannedSessionInfo(req);
     if (banned) res.status(403).json({ success: false, banned: true, username: banned.username || '', reason: banned.banReason || 'This account no longer has access to OpenChat.', message: 'This OpenChat account has been banned.' });
     else res.status(401).json({ success: false, message: 'Not signed in.' });
+    return null;
+  }
+  if (!isApprovedAccount(a)) {
+    res.status(403).json({ success: false, pendingApproval: true, message: 'Your account is waiting for owner approval. You will be able to sign in once MrTristin approves your application.' });
+    return null;
+  }
+  const lockedUntilA = accountLocked(a);
+  if (lockedUntilA) {
+    res.status(403).json({ success: false, accountLocked: true, until: lockedUntilA, message: `Your account is locked until ${new Date(lockedUntilA).toLocaleString()}.` });
     return null;
   }
   if (a.forcePasswordChange === true) {
@@ -840,16 +1175,538 @@ function chatUser(req, res) {
   lastSeen.set(a.id, Date.now());
   return a;
 }
-function activeChatRestriction(account, kind) {
-  const now = Date.now();
-  const allChatUntil = Number(account.chatMutedUntil || 0);
-  const allChatAndDmUntil = Number(account.dmMutedUntil || 0);
-  const until = kind === 'dm' ? allChatAndDmUntil : Math.max(allChatUntil, allChatAndDmUntil);
-  if (until <= now) return null;
-  return { status: 403, success: false, restricted: true, until, message: kind === 'dm'
-    ? `Direct messages and chat are restricted until ${new Date(until).toLocaleString()}.`
-    : `OpenChat server chat is restricted until ${new Date(until).toLocaleString()}.` };
+
+// ---------------- Bad-word filter ----------------
+// Server channels only (direct messages are not filtered). Warning 1: nothing happens.
+// Warning 2 and every later one: 30 minute timeout from server chat (DMs still work).
+const BAD_WORD_LISTS = {
+  profanity: 'arse arsehole ass asses asshole assholes asswipe badass bastard bastards bitch bitches bitchy bollocks bugger bullshit cock cocks cocksucker crap crappy dammit damn dick dickface dickhead dicks dipshit douche douchebag douchebags dumbass fuck fucked fucker fuckers fuckin fucking fucks goddamn hoe hoes hooker horseshit jackass mofo motherfucker motherfucking piss pissed pisser pissing prick pricks shit shitbag shitface shithead shits shitting shitty skank skanky slut sluts slutty tosser twat twats wanker whore whores',
+  insult: 'airhead blockhead creep cretin dumb dumbo dummy dunce fatass fatso halfwit idiot idiots imbecile jerk jerks lardass loser losers moron morons nitwit numbskull perv pervert retarded scum scumbag simpleton stupid',
+  sexual: 'anal anus blowjob boob boobs clit cum cumming cumshot cunt dildo erection handjob hentai horny jizz masturbate masturbating masturbation milf nipple nipples nsfw nude nudes orgasm penis porn pornhub porno pornography pussy rape raping rapist rimjob sex sexting sexy tit tits titties vagina vibrator xxx',
+};
+const BAD_WORD_CATEGORY = {
+  profanity: { kind: 'strong profanity', why: "Profanity is offensive to many people and makes the chat feel hostile, so it isn't allowed in OpenChat server channels." },
+  insult: { kind: 'an insult', why: "Insults are hurtful to the person they're aimed at and quickly turn a friendly chat into an argument." },
+  sexual: { kind: 'crude or sexual language', why: "Sexual language isn't appropriate in a shared community space where people of all ages and comfort levels are chatting." }
+};
+const BAD_WORD_MAP = new Map();
+for (const [category, list] of Object.entries(BAD_WORD_LISTS)) for (const w of list.split(' ')) if (!BAD_WORD_MAP.has(w)) BAD_WORD_MAP.set(w, category);
+const BAD_WORD_TIMEOUT_MS = 30 * 60 * 1000;
+const LEET = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '7': 't', '8': 'b', '@': 'a', '$': 's', '!': 'i', '+': 't' };
+function badWordTokens(text) {
+  const lowered = String(text || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  // join letters split by single dots/dashes/underscores/asterisks inside a word (f.u.c.k, f*ck is handled below)
+  const joined = lowered.replace(/\b(?:[a-z][._\-*]){2,}[a-z]\b/g, m => m.replace(/[._\-*]/g, ''));
+  return joined.split(/[^a-z0-9@$!+*]+/).filter(Boolean).map(raw => {
+    const leet = t => t.replace(/[@$!+0-9]/g, ch => LEET[ch] || ch).replace(/[^a-z]/g, '');
+    const stripped = raw.replace(/^[!+@$*]+|[!+*]+$/g, '');   // "idiot!" must not become "idioti"
+    return { raw, clean: leet(raw), alt: leet(stripped) };
+  });
 }
+function findBadWord(text) {
+  const suffixes = ['', 's', 'es', 'ed', 'ing', 'er', 'ers', 'y', 'in'];
+  for (const { raw, clean, alt } of badWordTokens(text)) {
+    if (!clean) continue;
+    const forms = [clean, alt].filter(Boolean);
+    const variants = new Set();
+    for (const f of forms) { variants.add(f); variants.add(f.replace(/(.)\1{2,}/g, '$1$1')); variants.add(f.replace(/(.)\1+/g, '$1')); }
+    for (const candidate of variants) {
+      for (const base of [candidate, ...suffixes.map(sfx => sfx && candidate.endsWith(sfx) ? candidate.slice(0, -sfx.length) : null)]) {
+        if (base && BAD_WORD_MAP.has(base)) return { word: BAD_WORD_MAP.has(candidate) ? candidate : base, category: BAD_WORD_MAP.get(base), shown: raw.replace(/[^a-z0-9@$!+]/g, '') || clean };
+      }
+    }
+    // words with censoring stars such as "f**k" / "sh*t": only match when the length and letters line up
+    if (raw.includes('*')) {
+      const pattern = new RegExp('^' + raw.replace(/[.+?^${}()|[\]\\]/g, '').replace(/\*/g, '[a-z]') + '$');
+      for (const [w, category] of BAD_WORD_MAP) if (w.length === raw.length && pattern.test(w)) return { word: w, category, shown: raw };
+    }
+  }
+  return null;
+}
+function maskWord(w) { w = String(w || ''); return w.length <= 2 ? w[0] + '*' : w[0] + '*'.repeat(w.length - 2) + w[w.length - 1]; }
+// Counts a warning against the account and builds the response the client turns into a warning card.
+function badWordWarning(db, account, hit, action) {
+  const count = Number(account.badWordWarnings || 0) + 1;
+  account.badWordWarnings = count;
+  account.lastBadWordAt = Date.now();
+  let until = 0;
+  if (count >= 2) {
+    until = Date.now() + BAD_WORD_TIMEOUT_MS;
+    account.chatMutedUntil = Math.max(Number(account.chatMutedUntil || 0), until);
+  }
+  saveDb(db);
+  const cat = BAD_WORD_CATEGORY[hit.category];
+  return { status: 422, body: {
+    success: false, filtered: true, restricted: !!until, until,
+    message: until ? 'Warning ' + count + ': you are timed out from server chat for 30 minutes.' : 'Warning 1: please keep the chat friendly.',
+    warning: { level: count, word: maskWord(hit.word), kind: cat.kind, why: cat.why, timeout: until > 0, timeoutMinutes: until ? 30 : 0, until, action: action || 'send' }
+  } };
+}
+function checkBadWords(ctx, content, action) {
+  if (!content || ctx.bot || isOpenChatOwner(ctx.account)) return null;
+  const hit = findBadWord(content);
+  if (!hit) return null;
+  const db = loadDb();
+  const account = db.accounts.find(a => a.id === ctx.account.id);
+  if (!account) return null;
+  return badWordWarning(db, account, hit, action);
+}
+function activeChatRestriction(account, kind, isGroupChannel = false) {
+  const now = Date.now();
+  const lvl = warnLevelOf(account);
+  if (lvl >= 3) {
+    const allChatUntil = Number(account.chatMutedUntil || 0);
+    const allChatAndDmUntil = Number(account.dmMutedUntil || 0);
+    const until = kind === 'dm' ? allChatAndDmUntil : Math.max(allChatUntil, allChatAndDmUntil);
+    if (until > now) return { status: 403, success: false, restricted: true, until, message: kind === 'dm'
+      ? `Direct messages and chat are restricted until ${new Date(until).toLocaleString()}.`
+      : `OpenChat server chat is restricted until ${new Date(until).toLocaleString()}.` };
+    return null;
+  }
+  if (lvl === 2 && kind === 'channel')
+    return { status: 403, success: false, restricted: true, warningLevel: 2, message: 'Warning 2: you can only chat in direct messages.' };
+  if (lvl === 1) {
+    if (kind === 'dm')
+      return { status: 403, success: false, restricted: true, warningLevel: 1, message: 'Warning 1: you can only chat in your groups (servers).' };
+    if (kind === 'channel' && !isGroupChannel)
+      return { status: 403, success: false, restricted: true, warningLevel: 1, message: 'Warning 1: you can only chat in your groups (servers).' };
+  }
+  return null;
+}
+function accountLocked(account) {
+  const until = Number(account?.accountLockedUntil || 0);
+  return until > Date.now() ? until : 0;
+}
+
+// ---------- admin applications, roles & warnings ----------
+// Roles: owner (provisioned account) > admin > user. Signups are free — anyone
+// can join instantly. Only the ADMIN role needs approval: users apply in
+// Settings → Admin apply (why + 12 questions, all optional) and the owner
+// approves/rejects there. The owner can also promote anyone to admin
+// instantly from their profile card.
+// Warnings: admins + owner may give warnings 1–2 (to anyone, even the owner);
+// only the owner may give warnings 3–4. Warning 3 mutes chat for 3 hours,
+// warning 4 for 6 hours.
+app.get('/api/admin/applications', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can review applications.' });
+  const pub = (a) => ({
+    id: a.id, username: a.username, discriminator: a.discriminator, avatar: avatarOf(a),
+    createdAt: a.createdAt, approved: isApprovedAccount(a), isAdmin: a.isAdmin === true,
+    adminSince: a.adminSince || null, warnCount: warnCountOf(a), mutedUntil: muteUntilOf(a),
+    isOwner: isOpenChatOwner(a),
+    application: a.application && typeof a.application === 'object' ? a.application : null,
+    warnings: Array.isArray(a.warnings) ? a.warnings : [],
+  });
+  const pending = ctx.db.accounts.filter((a) => a.application && a.application.status === 'pending').sort((x, y) => ((x.application.appliedAt || 0) - (y.application.appliedAt || 0))).map(pub);
+  const admins = ctx.db.accounts.filter((a) => a.isAdmin === true && !isOpenChatOwner(a))
+    .sort((x, y) => (x.adminSince || x.createdAt || 0) - (y.adminSince || y.createdAt || 0)).map(pub);
+  admins.forEach((a, i) => { a.adminRow = i + 1; });
+  res.json({ success: true, applications: pending, admins });
+});
+
+app.get('/api/admin/panel', (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  if (!isAdminAccount(me)) return res.status(403).json({ success: false, message: 'Admin access required.' });
+  const db = loadDb();
+  const pub = (a) => ({
+    id: a.id, username: a.username, discriminator: a.discriminator, avatar: avatarOf(a),
+    createdAt: a.createdAt, isOwner: isOpenChatOwner(a), isAdmin: a.isAdmin === true && !isOpenChatOwner(a),
+    adminSince: a.adminSince || null, warnCount: warnCountOf(a), mutedUntil: muteUntilOf(a),
+    warnings: Array.isArray(a.warnings) ? a.warnings : [],
+  });
+  const users = db.accounts.filter(isApprovedAccount).map(pub)
+    .sort((x, y) => x.username.localeCompare(y.username));
+  const admins = users.filter(u => u.isAdmin)
+    .sort((x, y) => (x.adminSince || x.createdAt || 0) - (y.adminSince || y.createdAt || 0));
+  admins.forEach((a, i) => { a.adminRow = i + 1; });
+  res.json({ success: true, isOwner: isOpenChatOwner(me), users, admins });
+});
+
+app.get('/api/admin/codes', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can see email codes.' });
+  const now = Date.now();
+  const codes = [];
+  for (const [challengeId, ch] of emailVerificationChallenges) {
+    if (ch.expiresAt <= now) { emailVerificationChallenges.delete(challengeId); continue; }
+    const acct = ch.pendingAccount || ctx.db.accounts.find(a => a.id === ch.accountId);
+    codes.push({
+      challengeId, code: ch.code || null, email: ch.email,
+      username: acct?.username || null, isSignup: !!ch.pendingAccount,
+      expiresAt: ch.expiresAt, attempts: ch.attempts || 0,
+    });
+  }
+  codes.sort((a, b) => a.expiresAt - b.expiresAt);
+  res.json({ success: true, codes });
+});
+
+app.post('/api/admin/codes/approve', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can approve codes.' });
+  const challengeId = String(req.body?.challengeId || '');
+  const challenge = emailVerificationChallenges.get(challengeId);
+  if (!challenge || challenge.expiresAt <= Date.now()) {
+    if (challengeId) emailVerificationChallenges.delete(challengeId);
+    return res.status(404).json({ success: false, message: 'That code has expired or no longer exists.' });
+  }
+  emailVerificationChallenges.delete(challengeId);
+  if (!challenge.pendingAccount) {
+    // Login verification code: approving just reveals it to the owner (they
+    // can pass it on) — the account itself already exists.
+    return res.json({ success: true, approved: false, code: challenge.code || null, user: publicAccount(ctx.db.accounts.find(a => a.id === challenge.accountId) || {}) });
+  }
+  const db = ctx.db;
+  const account = challenge.pendingAccount;
+  if (db.accounts.some(a => String(a.username || '').toLowerCase() === String(account.username || '').toLowerCase() || String(a.email || '').toLowerCase() === String(challenge.email).toLowerCase()))
+    return res.status(409).json({ success: false, message: 'That username or email was just claimed. Start sign-up again.' });
+  const archived = loadArchive();
+  if (!isOpenChatOwner(account) && archived.accounts.some(a => a.id === account.id || String(a.username || '').toLowerCase() === String(account.username || '').toLowerCase()))
+    return res.status(403).json({ success: false, banned: true, username: account.username, reason: archived.accounts.find(a => a.id === account.id)?.banReason || 'This account no longer has access to OpenChat.', message: 'This OpenChat account has been banned.' });
+  account.email = challenge.email;
+  account.emailVerified = true;
+  applyIdentityHashes(account);
+  db.accounts.push(account);
+  saveDb(db);
+  announceJoin(account);
+  res.json({ success: true, approved: true, user: publicAccount(account) });
+});
+
+app.post('/api/admin/apply', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const me = ctx.account;
+  if (isAdminAccount(me)) return res.status(400).json({ success: false, message: 'You are already an admin.' });
+  if (me.application && me.application.status === 'pending')
+    return res.status(409).json({ success: false, message: 'Your admin application is already waiting for the owner to review it.' });
+  me.application = cleanApplication(req.body);
+  saveDb(ctx.db);
+  res.json({ success: true, message: 'Admin application sent! MrTristin (the owner) will review it in Settings → Admin apply.' });
+});
+
+app.post('/api/admin/applications/:id/approve', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can approve applications.' });
+  const target = ctx.db.accounts.find((a) => a.id === req.params.id);
+  if (!target) return res.status(404).json({ success: false, message: 'Application not found.' });
+  // Approving an application grants the admin role (joining is always free).
+  if (!isOpenChatOwner(target)) { target.isAdmin = true; target.adminSince = target.adminSince || Date.now(); }
+  if (target.application && typeof target.application === 'object') {
+    target.application.status = 'approved';
+    target.application.decidedAt = Date.now();
+    target.application.decidedBy = ctx.account.username;
+  }
+  saveDb(ctx.db);
+  res.json({ success: true, user: publicAccount(target) });
+});
+
+app.post('/api/admin/applications/:id/reject', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can reject applications.' });
+  const target = ctx.db.accounts.find((a) => a.id === req.params.id);
+  if (!target) return res.status(404).json({ success: false, message: 'Application not found.' });
+  if (isOpenChatOwner(target)) return res.status(403).json({ success: false, message: 'The owner account cannot be rejected.' });
+  // Rejecting only denies the admin role — the account itself stays and can
+  // still use OpenChat normally (and may apply again later).
+  if (target.application && typeof target.application === 'object') {
+    target.application.status = 'rejected';
+    target.application.decidedAt = Date.now();
+    target.application.decidedBy = ctx.account.username;
+  }
+  saveDb(ctx.db);
+  res.json({ success: true });
+});
+
+app.post('/api/admin/set-admin', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can change admins.' });
+  const target = ctx.db.accounts.find((a) => a.id === String(req.body?.userId || ''));
+  if (!target) return res.status(404).json({ success: false, message: 'User not found.' });
+  if (isOpenChatOwner(target)) return res.status(403).json({ success: false, message: 'The owner is above admin and cannot be changed.' });
+  const makeAdmin = req.body?.isAdmin === true;
+  target.isAdmin = makeAdmin;
+  target.adminSince = makeAdmin ? (target.adminSince || Date.now()) : null;
+  saveDb(ctx.db);
+  res.json({ success: true, user: publicAccount(target) });
+});
+
+app.post('/api/admin/warn', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const caller = ctx.account;
+  const target = ctx.db.accounts.find((a) => a.id === String(req.body?.userId || ''));
+  if (!target) return res.status(404).json({ success: false, message: 'User not found.' });
+  if (target.id === caller.id) return res.status(400).json({ success: false, message: 'You cannot warn yourself.' });
+  if (!Array.isArray(target.warnings)) target.warnings = [];
+  const level = warnLevelOf(target) + 1;
+  if (level > WARN_MAX_LEVEL) return res.status(409).json({ success: false, message: `${target.username} is already at warning ${WARN_MAX_LEVEL} (the maximum).` });
+  const owner = isOpenChatOwner(caller);
+  if (level <= 2) {
+    if (!owner && caller.isAdmin !== true) return res.status(403).json({ success: false, message: 'Only admins and the owner can give warnings 1–2.' });
+  } else if (!owner) {
+    return res.status(403).json({ success: false, message: `Warning ${level} can only be given by the owner.` });
+  }
+  const now = Date.now();
+  const hours = WARN_HOURS[level] || 0;
+  const muteUntil = hours ? now + hours * 60 * 60 * 1000 : 0;
+  const reason = String(req.body?.reason || '').trim().slice(0, 300);
+  target.warnings.push({ level, byId: caller.id, byUsername: caller.username, reason, ts: now, muteUntil: muteUntil || null, durationHours: hours || null });
+  recomputeWarnEffects(target);
+  if (level >= 6 && muteUntil) { target.lockNoticeAt = muteUntil; target.lockNotifiedAt = null; }
+  saveDb(ctx.db);
+  addNotification(target.id, {
+    type: 'warning', category: 'activity', important: true,
+    title: `Warning ${level} from ${caller.username}`,
+    body: reason || (level >= 6 ? `Your account is locked for ${hours} hours. You will be notified when it is ready again.`
+      : muteUntil ? `You cannot chat for ${hours} hours.`
+      : level === 1 ? 'Warning 1: you can only chat in your groups (servers).'
+      : level === 2 ? 'Warning 2: you can only chat in direct messages.'
+      : `This is warning ${level} of ${WARN_MAX_LEVEL}.`),
+    actor: { id: caller.id, username: caller.username, avatar: avatarOf(caller), avatarOutline: caller.avatarOutline || 'none', isBot: false },
+    target: { view: 'server', channel: 'general' },
+  });
+  res.json({ success: true, user: publicAccount(target), warnCount: target.warnings.length, warnLevel: warnLevelOf(target), level, mutedUntil: muteUntilOf(target), lockedUntil: Number(target.accountLockedUntil || 0) });
+});
+
+app.post('/api/admin/warnings/clear', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const caller = ctx.account;
+  if (!isOpenChatOwner(caller) && caller.isAdmin !== true)
+    return res.status(403).json({ success: false, message: 'Only admins and the owner can remove warnings.' });
+  const target = ctx.db.accounts.find((a) => a.id === String(req.body?.userId || ''));
+  if (!target) return res.status(404).json({ success: false, message: 'User not found.' });
+  if (!Array.isArray(target.warnings)) target.warnings = [];
+  const level = req.body?.level != null ? Number(req.body.level) : null;
+  if (level != null && (!Number.isInteger(level) || level < 1 || level > WARN_MAX_LEVEL))
+    return res.status(400).json({ success: false, message: 'Warning level must be 1–' + WARN_MAX_LEVEL + '.' });
+  const before = target.warnings.length;
+  target.warnings = level == null ? [] : target.warnings.filter(w => Number(w.level) !== level);
+  recomputeWarnEffects(target);
+  if (!accountLocked(target)) { target.lockNoticeAt = null; target.lockNotifiedAt = null; }
+  saveDb(ctx.db);
+  addNotification(target.id, {
+    type: 'warning_cleared', category: 'activity', important: true,
+    title: level == null ? 'Your warnings were cleared' : `Warning ${level} was removed`,
+    body: level == null ? `${caller.username} cleared all your warnings. Your chat/access restrictions from warnings are lifted.`
+      : `${caller.username} removed warning ${level} from your account.${accountLocked(target) ? '' : ' Your chat/access restrictions were recomputed.'}`,
+    actor: { id: caller.id, username: caller.username, avatar: avatarOf(caller), avatarOutline: caller.avatarOutline || 'none', isBot: false },
+    target: { view: 'server', channel: 'general' },
+  });
+  res.json({ success: true, removed: before - target.warnings.length, user: publicAccount(target), warnCount: target.warnings.length, warnLevel: warnLevelOf(target), mutedUntil: muteUntilOf(target), lockedUntil: Number(target.accountLockedUntil || 0) });
+});
+
+// ---------- scoped secrets (for bots) ----------
+// A secret is separate from any id: bots present it to /api/bot/secret to read
+// and send only inside the scope it was minted for (an account, a DM thread, a
+// DM message, a server, or a channel). Secrets are copyable by right-click in
+// the web app, but only by: yourself for your own profile, the owner for any
+// account, admins for admin accounts, DM participants for DM/message secrets,
+// and the server owner for server/channel secrets. Treat secrets like
+// passwords — anyone holding one can act inside its scope.
+const SECRETS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'secrets.json');
+function loadSecrets() {
+  const d = readJson(SECRETS_FILE, {});
+  return {
+    account: d?.account && typeof d.account === 'object' ? d.account : {},
+    dm: d?.dm && typeof d.dm === 'object' ? d.dm : {},
+    dmMessages: d?.dmMessages && typeof d.dmMessages === 'object' ? d.dmMessages : {},
+    servers: d?.servers && typeof d.servers === 'object' ? d.servers : {},
+    channels: d?.channels && typeof d.channels === 'object' ? d.channels : {},
+  };
+}
+function saveSecrets(d) { writeJson(SECRETS_FILE, d); }
+function newSecret() { return 'ocsecret_' + crypto.randomBytes(24).toString('hex'); }
+function secretEntry(store, bucket, key, viewer, extra = {}) {
+  let e = store[bucket][key];
+  if (!e || typeof e.secret !== 'string') {
+    e = { secret: newSecret(), byId: viewer.id, byUsername: viewer.username, ts: Date.now(), ...extra };
+    store[bucket][key] = e;
+    saveSecrets(store);
+  }
+  return e;
+}
+function findDmSecretContext(messageId, viewerId) {
+  const dms = readJson(DM_FILE, {});
+  for (const [key, list] of Object.entries(dms)) {
+    if (!key.split('|').includes(viewerId)) continue;
+    const m = (list || []).find(x => x.id === messageId);
+    if (m) return { key, message: m, other: key.split('|').find(id => id !== viewerId) };
+  }
+  return null;
+}
+
+app.post('/api/secrets/get-or-create', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const me = ctx.account, db = ctx.db, store = loadSecrets();
+  const { scope } = req.body || {};
+  const deny = () => res.status(403).json({ success: false, message: 'You cannot copy that secret.' });
+  if (scope === 'account') {
+    const target = db.accounts.find(a => a.id === String(req.body?.accountId || ''));
+    if (!target) return res.status(404).json({ success: false, message: 'Account not found.' });
+    const can = target.id === me.id || isOpenChatOwner(me) || (isAdminAccount(me) && target.isAdmin === true);
+    if (!can) return deny();
+    return res.json({ success: true, secret: secretEntry(store, 'account', target.id, me).secret });
+  }
+  if (scope === 'dm') {
+    const other = String(req.body?.dmWith || '');
+    if (!other || other === me.id || !areFriends(me.id, other)) return deny();
+    const key = dmKey(me.id, other);
+    return res.json({ success: true, secret: secretEntry(store, 'dm', key, me, { dmKey: key, withId: other }).secret });
+  }
+  if (scope === 'dmMessage') {
+    const found = findDmSecretContext(String(req.body?.messageId || ''), me.id);
+    if (!found) return deny();
+    return res.json({ success: true, secret: secretEntry(store, 'dmMessages', found.message.id, me, { dmKey: found.key, withId: found.other, messageId: found.message.id }).secret });
+  }
+  if (scope === 'server') {
+    const serverId = String(req.body?.serverId || '');
+    if (serverId === 'main') {
+      if (!isOpenChatOwner(me)) return deny();
+      return res.json({ success: true, secret: secretEntry(store, 'servers', 'main', me, { serverId: 'main' }).secret });
+    }
+    const srv = loadServers().servers.find(s => s.id === serverId);
+    if (!srv || srv.ownerId !== me.id) return deny();
+    return res.json({ success: true, secret: secretEntry(store, 'servers', serverId, me, { serverId }).secret });
+  }
+  if (scope === 'channel') {
+    const channelId = String(req.body?.channelId || '');
+    let serverId = String(req.body?.serverId || '');
+    if (!serverId && channelId.includes(':')) serverId = channelId.split(':')[0];
+    if (!serverId || serverId === 'main') {
+      if (!isOpenChatOwner(me)) return deny();
+      return res.json({ success: true, secret: secretEntry(store, 'channels', 'main|' + channelId, me, { serverId: 'main', channelId }).secret });
+    }
+    const srv = loadServers().servers.find(s => s.id === serverId);
+    if (!srv || srv.ownerId !== me.id || !srv.channels.some(c => `${serverId}:${c.id}` === channelId)) return deny();
+    return res.json({ success: true, secret: secretEntry(store, 'channels', serverId + '|' + channelId, me, { serverId, channelId }).secret });
+  }
+  return res.status(400).json({ success: false, message: 'Unknown secret scope.' });
+});
+
+function findSecret(secret) {
+  if (typeof secret !== 'string' || !secret.startsWith('ocsecret_')) return null;
+  const store = loadSecrets();
+  for (const bucket of ['account', 'dm', 'dmMessages', 'servers', 'channels'])
+    for (const [key, e] of Object.entries(store[bucket]))
+      if (e && e.secret === secret) return { scope: bucket, key, entry: e };
+  return null;
+}
+
+// Bot API: { secret, action: 'profile'|'messages'|'send', ... }
+// messages: { channel } or { dmWith } or { messageId } (dmMessage scope reads one message)
+// send:     { content, channel } or { content, dmWith }
+app.post('/api/bot/secret', (req, res) => {
+  const found = findSecret(req.body?.secret);
+  if (!found) return res.status(401).json({ success: false, message: 'Invalid secret.' });
+  const db = loadDb();
+  const actor = db.accounts.find(a => a.id === found.entry.byId);
+  if (!actor || !isApprovedAccount(actor)) return res.status(403).json({ success: false, message: 'Secret owner account is not available.' });
+  const scope = found.scope, e = found.entry, action = String(req.body?.action || '');
+  const denyScope = () => res.status(403).json({ success: false, message: 'This secret cannot do that.' });
+  const author = { id: actor.id, username: actor.username, discriminator: actor.discriminator || '', avatar: avatarOf(actor) || null, avatarOutline: actor.avatarOutline || 'none' };
+  const pushChannel = (chat, channel, content) => {
+    const list = (chat.messages[channel] ??= []);
+    const ts = Math.max(Date.now(), (list.at(-1)?.ts ?? 0) + 1);
+    const msg = { id: `${ts}-${crypto.randomBytes(3).toString('hex')}`, ts, content, author, replyTo: null, attachment: null, reactions: {}, pinned: false, editedAt: null, seenBy: [actor.id] };
+    list.push(msg);
+    if (list.length > 500) list.splice(0, list.length - 500);
+    return msg;
+  };
+  const pushDm = (dms, key, content) => {
+    const list = (dms[key] ??= []);
+    const ts = Math.max(Date.now(), (list.at(-1)?.ts ?? 0) + 1);
+    const msg = { id: `${ts}-${crypto.randomBytes(3).toString('hex')}`, ts, content, author, replyTo: null, attachment: null, reactions: {}, pinned: false, editedAt: null, seenBy: [actor.id] };
+    list.push(msg);
+    if (list.length > 500) list.splice(0, list.length - 500);
+    return msg;
+  };
+
+  if (action === 'profile') {
+    if (scope !== 'account') return denyScope();
+    return res.json({ success: true, user: publicAccount(actor), profile: cardOf(actor) });
+  }
+
+  // Resolve the requested target and check it sits inside the secret's scope.
+  const reqChannel = String(req.body?.channel || '');
+  const reqDmWith = String(req.body?.dmWith || '');
+  const reqMessageId = String(req.body?.messageId || '');
+  let mode = null; // 'channel' | 'dm' | 'message'
+  let channel = '', dmWith = '', msgId = '';
+  if (scope === 'account') {
+    if (reqChannel) { mode = 'channel'; channel = reqChannel; }
+    else if (reqMessageId) { mode = 'message'; msgId = reqMessageId; }
+    else if (reqDmWith) { mode = 'dm'; dmWith = reqDmWith; }
+  } else if (scope === 'dm') {
+    dmWith = reqDmWith || e.withId;
+    if (!dmWith || dmKey(actor.id, dmWith) !== e.dmKey) return denyScope();
+    mode = 'dm';
+  } else if (scope === 'dmMessages') {
+    if (action === 'read' || action === 'messages') { mode = 'message'; msgId = e.messageId; }
+    else if (action === 'send') { mode = 'dm'; dmWith = e.withId; }
+    else return denyScope();
+  } else if (scope === 'servers') {
+    if (!reqChannel) return denyScope();
+    const inServer = e.serverId === 'main' ? !reqChannel.includes(':') : reqChannel.startsWith(e.serverId + ':');
+    if (!inServer) return denyScope();
+    mode = 'channel'; channel = reqChannel;
+  } else if (scope === 'channels') {
+    if (reqChannel !== e.channelId) return denyScope();
+    mode = 'channel'; channel = reqChannel;
+  }
+  if (!mode) return denyScope();
+
+  if (action === 'read' || action === 'messages') {
+    if (mode === 'channel') {
+      const chat = loadChat();
+      if (!channelAccess(actor, channel, chat)) return denyScope();
+      const list = Array.isArray(chat.messages[channel]) ? chat.messages[channel] : [];
+      return res.json({ success: true, messages: withAuthorAvatars(list.slice(-100)) });
+    }
+    if (mode === 'dm') {
+      const key = dmKey(actor.id, dmWith);
+      const dms = readJson(DM_FILE, {});
+      return res.json({ success: true, messages: withAuthorAvatars((dms[key] ?? []).slice(-100)) });
+    }
+    const dms = readJson(DM_FILE, {});
+    let m = null;
+    if (e.dmKey && dms[e.dmKey]) m = (dms[e.dmKey] || []).find(x => x.id === msgId);
+    if (!m) for (const [k2, list2] of Object.entries(dms)) {
+      if (!k2.split('|').includes(actor.id)) continue;
+      m = (list2 || []).find(x => x.id === msgId);
+      if (m) break;
+    }
+    if (!m) return res.status(404).json({ success: false, message: 'Message not found.' });
+    return res.json({ success: true, messages: withAuthorAvatars([m]) });
+  }
+
+  if (action === 'send') {
+    const content = String(req.body?.content || '').trim().slice(0, 2000);
+    if (!content) return res.status(400).json({ success: false, message: 'Empty message.' });
+    const restriction = activeChatRestriction(actor, mode === 'dm' ? 'dm' : 'channel', mode === 'channel' && channel.includes(':'));
+    if (restriction) return res.status(restriction.status).json(restriction);
+    if (mode === 'channel') {
+      const chat = loadChat();
+      if (!channelAccess(actor, channel, chat)) return denyScope();
+      const msg = pushChannel(chat, channel, content);
+      saveChat(chat);
+      return res.json({ success: true, message: msg });
+    }
+    if (mode === 'dm') {
+      if (!areFriends(actor.id, dmWith)) return denyScope();
+      const key = dmKey(actor.id, dmWith);
+      const dms = readJson(DM_FILE, {});
+      const msg = pushDm(dms, key, content);
+      writeJson(DM_FILE, dms);
+      addNotification(dmWith, {
+        type: 'direct_message', category: 'activity', important: false,
+        title: `Message from ${actor.username}`, body: content,
+        actor: { id: actor.id, username: actor.username, avatar: avatarOf(actor) || null, avatarOutline: actor.avatarOutline || 'none', isBot: false },
+        target: { view: 'dm', dm: actor.id },
+      });
+      return res.json({ success: true, message: msg });
+    }
+    return denyScope();
+  }
+  return res.status(400).json({ success: false, message: 'Unknown action. Use profile, messages, or send.' });
+});
 
 app.post('/api/account/appeal-notice/ack', (req, res) => {
   const ctx = authed(req, res); if (!ctx) return;
@@ -891,8 +1748,8 @@ app.patch('/api/server/config', serverConfigRateLimit, (req, res) => {
   res.json({ success: true, server: publicServerConfig(current), isOwner: true });
 });
 app.get('/api/chat/channels', (req, res) => {
-  const me = chatUser(req, res); if (!me) return;
-  res.json({ success: true, channels: loadChat().channels, isOwner: isOpenChatOwner(me) });
+  const ctx = actorUser(req, res); if (!ctx) return;
+  res.json({ success: true, channels: loadChat().channels, isOwner: isOpenChatOwner(ctx.account) });
 });
 app.post('/api/chat/channels', (req, res) => {
   const me = chatUser(req, res); if (!me) return;
@@ -932,76 +1789,95 @@ app.delete('/api/chat/channels/:id', (req, res) => {
   res.json({ success: true, channels: chat.channels });
 });
 app.get('/api/chat/messages', (req, res) => {
-  if (!chatUser(req, res)) return;
+  const ctx = actorUser(req, res); if (!ctx) return;
   const channel = String(req.query.channel || '');
   const chat = loadChat();
-  if (!chat.channels.some(c => c.id === channel)) return res.status(404).json({ success: false, message: 'Channel not found.' });
+  if (!channelAccess(ctx.account, channel, chat)) return res.status(404).json({ success: false, message: 'Channel not found.' });
   const list = Array.isArray(chat.messages[channel]) ? chat.messages[channel] : [];
-  res.json({ success: true, messages: list.slice(-100) });
+  if (markSeen(list, ctx.account.id)) saveChat(chat);
+  const before = Number(req.query.before || 0);
+  const filtered = before > 0 ? list.filter(m => Number(m.ts || 0) < before) : list;
+  const page = filtered.slice(-100);
+  res.json({ success: true, messages: withAuthorAvatars(page), hasMore: filtered.length > page.length });
 });
 app.post('/api/chat/messages', channelMessageRateLimit, (req, res) => {
-  const a = chatUser(req, res); if (!a) return;
-  const restriction = activeChatRestriction(a, 'channel'); if (restriction) return res.status(restriction.status).json(restriction);
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const a = ctx.account;
+  const restriction = activeChatRestriction(a, 'channel', String(req.body?.channel ?? '').includes(':')); if (restriction) return res.status(restriction.status).json(restriction);
+  if (localBlocked(a) && String(req.body?.channel ?? '').includes(':')) return res.status(403).json({ success: false, localRestricted: true, message: LOCAL_MSG });
   const channel = String(req.body?.channel ?? '');
   const content = String(req.body?.content ?? '').trim().slice(0, 2000);
   const attachment = validAttachment(req.body?.attachment);
   const chat = loadChat();
-  if ((!content && !attachment) || !chat.channels.some((c) => c.id === channel))
+  const access = channelAccess(a, channel, chat);
+  if ((!content && !attachment) || !access)
     return res.status(400).json({ success: false, message: 'Bad message.' });
+  const badWord = checkBadWords(ctx, content, 'send'); if (badWord) return res.status(badWord.status).json(badWord.body);
   const list = (chat.messages[channel] ??= []);
   const replyTarget = req.body?.replyToId ? list.find((m) => m.id === String(req.body.replyToId)) : null;
   const ts = Math.max(Date.now(), (list.at(-1)?.ts ?? 0) + 1);
   list.push({ id: `${ts}-${crypto.randomBytes(3).toString('hex')}`, ts, content,
-    author: { id: a.id, username: a.username, discriminator: a.discriminator },
+    author: ctx.author,
     replyTo: replyTarget ? { id: replyTarget.id, username: replyTarget.author?.username || 'Unknown', content: String(replyTarget.content || '').slice(0, 180) } : null,
-    attachment, reactions: {}, pinned: false, editedAt: null });
+    attachment, reactions: {}, pinned: false, editedAt: null, seenBy: seenByAuthor(ctx) });
   if (list.length > 500) list.splice(0, list.length - 500);
   saveChat(chat);
-  notifyChannelMessage(a, channel, content);
+  notifyChannelMessage(a, channel, content, access);
+  ownerLog('MSG', `[${logField(access.serverName || (loadServerConfig().name + ' (main)'))}] #${logField(access.channelName)} <- ${whoLabel(ctx.author, a)}`);
   res.json({ success: true });
 });
 app.patch('/api/chat/messages/:id', (req, res) => {
-  const a = chatUser(req, res); if (!a) return;
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const a = ctx.account, selfId = ctx.author.id;
   const channel = String(req.query.channel ?? '');
   const chat = loadChat();
-  if (!chat.channels.some(c => c.id === channel)) return res.status(404).json({ success: false, message: 'Channel not found.' });
+  if (!channelAccess(a, channel, chat)) return res.status(404).json({ success: false, message: 'Channel not found.' });
   const list = Array.isArray(chat.messages[channel]) ? chat.messages[channel] : [];
   const message = list.find((m) => m.id === req.params.id);
   if (!message) return res.status(404).json({ success: false, message: 'Message not found.' });
   const b = req.body ?? {};
   if (b.content !== undefined) {
-    if (message.author.id !== a.id) return res.status(403).json({ success: false, message: 'You can only edit your own messages.' });
+    if (message.author.id !== selfId) return res.status(403).json({ success: false, message: 'You can only edit your own messages.' });
     const content = String(b.content).trim().slice(0, 2000);
     if (!content) return res.status(400).json({ success: false, message: 'Message cannot be empty.' });
+    const badWord = checkBadWords(ctx, content, 'edit'); if (badWord) return res.status(badWord.status).json(badWord.body);
     message.content = content; message.editedAt = Date.now();
   }
   if (typeof b.pinned === 'boolean') {
-    if (message.author?.id !== a.id && !isOpenChatOwner(a)) return res.status(403).json({ success: false, message: 'You can only pin your own messages.' });
+    if (message.author?.id !== selfId && !isOpenChatOwner(a)) return res.status(403).json({ success: false, message: 'You can only pin your own messages.' });
     message.pinned = b.pinned;
   }
   if (typeof b.reaction === 'string') {
     if (!ALLOWED_REACTIONS.has(b.reaction)) return res.status(400).json({ success: false, message: 'Unsupported reaction.' });
     message.reactions ??= {};
     const users = Array.isArray(message.reactions[b.reaction]) ? message.reactions[b.reaction] : [];
-    message.reactions[b.reaction] = users.includes(a.id) ? users.filter((id) => id !== a.id) : [...users, a.id];
+    message.reactions[b.reaction] = users.includes(selfId) ? users.filter((id) => id !== selfId) : [...users, selfId];
     if (!message.reactions[b.reaction].length) delete message.reactions[b.reaction];
   }
   saveChat(chat);
   res.json({ success: true, message });
 });
 app.delete('/api/chat/messages/:id', (req, res) => {
-  const a = chatUser(req, res); if (!a) return;
+  const ctx = actorUser(req, res); if (!ctx) return;
   const chat = loadChat();
+  if (!channelAccess(ctx.account, String(req.query.channel ?? ''), chat)) return res.status(404).json({ success: false, message: 'Not found.' });
   const list = chat.messages[String(req.query.channel)] ?? [];
-  const i = list.findIndex((m) => m.id === req.params.id && m.author.id === a.id);
+  const i = list.findIndex((m) => m.id === req.params.id && m.author.id === ctx.author.id);
   if (i < 0) return res.status(404).json({ success: false, message: 'Not found.' });
   list.splice(i, 1);
   saveChat(chat);
   res.json({ success: true });
 });
 app.get('/api/chat/members', (req, res) => {
-  if (!chatUser(req, res)) return;
-  const members = loadDb().accounts
+  const ctx = actorUser(req, res); if (!ctx) return;
+  let accounts = loadDb().accounts.filter(isApprovedAccount);
+  const serverId = String(req.query.server || '');
+  if (serverId) {
+    const srv = loadServers().servers.find(x => x.id === serverId);
+    if (!srv || (!srv.members.includes(ctx.account.id) && !isAdminAccount(ctx.account))) return res.status(404).json({ success: false, message: 'Server not found.' });
+    accounts = accounts.filter(a => srv.members.includes(a.id));
+  }
+  const members = accounts
     .map(cardOf)
     .sort((x, y) => x.username.localeCompare(y.username));
   res.json({ success: true, members });
@@ -1031,6 +1907,104 @@ function writeJson(file, value) {
   } finally {
     try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch {}
   }
+}
+
+// ---------- join announcements ----------
+// Posts "{user} Joined OpenChat and OpenChat main server!" in #bot-messages as
+// the bot that owns this token (the bot must exist in bots.json).
+const WELCOME_BOT_TOKEN = process.env.OPENCHAT_WELCOME_BOT_TOKEN || 'ocbot_c4a495689b6b3df43ea0f57a4d64a05c818e659573c986b1';
+function announceJoin(account) {
+  try {
+    const bot = loadBots().bots.find((b) => b.token === WELCOME_BOT_TOKEN);
+    if (!bot) { console.warn('Join announcement skipped: the welcome bot token was not found in bots.json.'); return; }
+    const chat = loadChat();
+    if (!chat.channels.some((c) => c.id === 'bot-messages')) return;
+    const list = (chat.messages['bot-messages'] ??= []);
+    const ts = Math.max(Date.now(), (list.at(-1)?.ts ?? 0) + 1);
+    list.push({ id: `${ts}-${crypto.randomBytes(3).toString('hex')}`, ts, content: `${account.username} Joined OpenChat and OpenChat main server!`,
+      author: botAuthor(bot), replyTo: null, attachment: null, reactions: {}, pinned: false, editedAt: null, seenBy: [bot.id] });
+    if (list.length > 500) list.splice(0, list.length - 500);
+    saveChat(chat);
+    ownerLog('JOIN', `[${logField(loadServerConfig().name)} (main)] new account ${logField(account.username, 40)}`);
+  } catch { console.error('OpenChat join announcement failed.'); }
+}
+
+// ---------- bots ----------
+// Bots are lightweight identities owned by an account. They authenticate with
+// a token (ocbot_...) instead of a session and post under their own tag/name.
+const BOTS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'bots.json');
+const BOTS_PER_ACCOUNT = 3;
+const BOT_TAG_RE = /^[a-zA-Z0-9_.-]{2,32}$/;
+function loadBots() {
+  const data = readJson(BOTS_FILE, { bots: [] });
+  const bots = data && Array.isArray(data.bots) ? data.bots : [];
+  return {
+    bots: bots.filter((b) => b && typeof b.id === 'string' && typeof b.ownerId === 'string' &&
+      typeof b.tag === 'string' && typeof b.token === 'string'),
+  };
+}
+function saveBots(data) { writeJson(BOTS_FILE, data); }
+function publicBot(bot) {
+  return {
+    id: bot.id,
+    tag: bot.tag,
+    name: bot.name || bot.tag,
+    avatar: bot.avatar || null,
+    token: bot.token,
+    createdAt: bot.createdAt || null,
+    isBot: true,
+  };
+}
+function newBotToken() { return 'ocbot_' + crypto.randomBytes(24).toString('hex'); }
+function botAuthor(bot) {
+  return { id: bot.id, username: bot.tag, discriminator: '', avatar: bot.avatar || null, isBot: true, ownerId: bot.ownerId };
+}
+function bearerFor(req) {
+  const h = req.headers.authorization || '';
+  return h.startsWith('Bearer ') ? h.slice(7) : null;
+}
+function botForRequest(req) {
+  const token = bearerFor(req);
+  if (!token || !token.startsWith('ocbot_')) return null;
+  return loadBots().bots.find((b) => b.token === token) || null;
+}
+// Returns { db, account, bot, author } for a bot token or a normal session.
+// Bot requests act as the owner for permissions but post as the bot identity.
+function actorUser(req, res) {
+  const bot = botForRequest(req);
+  if (bot) {
+    const db = loadDb();
+    const account = db.accounts.find((a) => a.id === bot.ownerId) || null;
+    if (!account) { res.status(401).json({ success: false, message: 'Bot owner no longer exists.' }); return null; }
+    lastSeen.set(account.id, Date.now());
+    return { db, account, bot, author: botAuthor(bot) };
+  }
+  const account = chatUser(req, res);
+  if (!account) return null;
+  return { db: null, account, bot: null, author: { id: account.id, username: account.username, displayName: account.displayName || '', discriminator: account.discriminator, avatar: avatarOf(account), avatarOutline: account.avatarOutline || 'none' } };
+}
+// Messages store a lightweight author snapshot. Older messages (and any sent
+// before avatars were included) have no avatar, so fill it from the live account
+// or bot when the history is read. This also drops the old stock placeholder.
+function withAuthorAvatars(messages) {
+  if (!Array.isArray(messages) || !messages.length) return messages;
+  const db = loadDb();
+  const accountsById = new Map(db.accounts.map((a) => [a.id, a]));
+  let botsById = null;
+  for (const m of messages) {
+    if (!m || !m.author) continue;
+    const account = accountsById.get(m.author.id);
+    if (account) {
+      m.author.avatar = avatarOf(account);
+      m.author.displayName = account.displayName || '';
+      m.author.avatarOutline = account.avatarOutline || 'none';
+      continue;
+    }
+    if (!botsById) botsById = new Map(loadBots().bots.map((b) => [b.id, b]));
+    const bot = botsById.get(m.author.id);
+    if (bot) { m.author.avatar = bot.avatar || null; m.author.avatarOutline = 'none'; }
+  }
+  return messages;
 }
 
 const BLOCKLIST_KEY_FILE = path.join(path.dirname(ACCOUNTS_FILE), '.credential-blocklist.key');
@@ -1184,7 +2158,7 @@ app.post('/api/appeals', appealRateLimit, (req, res) => {
   const appeal = { id: `appeal-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`, accountId: account.id, username: account.username, message, status: 'pending', createdAt: Date.now(), reviewedAt: null };
   archived.appeals.push(appeal); writeJson(ARCHIVE_FILE, archived);
   const owner = loadDb().accounts.find(a => isOpenChatOwner(a));
-  if (owner) addNotification(owner.id, { type: 'ban_appeal', title: `Ban appeal from ${account.username}`, body: message.slice(0, 220), actor: { id: account.id, username: account.username }, target: { view: 'admin' }, important: true });
+  if (owner) addNotification(owner.id, { type: 'ban_appeal', title: `Ban appeal from ${account.username}`, body: message.slice(0, 220), actor: notificationActor(account), target: { view: 'admin' }, important: true });
   res.json({ success: true, message: 'Your appeal was sent for owner review.' });
 });
 app.get('/api/appeals/status', (req, res) => {
@@ -1202,7 +2176,7 @@ app.get('/api/admin/users', (req, res) => {
   if (!isOpenChatOwner(me)) return res.status(403).json({ success: false, message: 'Owner access required.' });
   const db = loadDb(), archived = loadArchive();
   res.json({ success: true,
-    users: db.accounts.filter(a => !isOpenChatOwner(a)).map(a => ({ id: a.id, username: a.username, discriminator: a.discriminator, email: a.email || '', createdAt: a.createdAt, strikeLevel: Number(a.strikeLevel || 0), chatMutedUntil: Number(a.chatMutedUntil || 0), dmMutedUntil: Number(a.dmMutedUntil || 0) })),
+    users: db.accounts.filter(a => !isOpenChatOwner(a)).map(a => ({ id: a.id, username: a.username, discriminator: a.discriminator, email: a.email || '', createdAt: a.createdAt, strikeLevel: Number(a.strikeLevel || 0), chatMutedUntil: Number(a.chatMutedUntil || 0), dmMutedUntil: Number(a.dmMutedUntil || 0), isAdmin: a.isAdmin === true, online: presence(a) !== 'offline', warnCount: warnCountOf(a), warnLevel: warnLevelOf(a), mutedUntil: muteUntilOf(a), lockedUntil: Number(a.accountLockedUntil || 0) })),
     bannedUsers: archived.accounts.map(a => ({ id: a.id, username: a.username, discriminator: a.discriminator, email: isOpenChatOwner(a) ? '' : (a.email || ''), createdAt: a.createdAt, bannedAt: a.bannedAt, banReason: a.banReason || '' })),
     appeals: archived.appeals.filter(a => a.status === 'pending'),
     blockedUsernames: archived.blockedUsernames,
@@ -1211,6 +2185,40 @@ app.get('/api/admin/users', (req, res) => {
     server: { ...publicServerConfig(), channels: loadChat().channels.map(c => ({ id:c.id, name:c.name, category:c.cat || 'Text Channels' })) },
   });
 });
+app.get('/api/admin/overview', (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  if (!isOpenChatOwner(me)) return res.status(403).json({ success: false, message: 'Owner access required.' });
+  const db = loadDb(), archived = loadArchive();
+  const approved = db.accounts.filter(isApprovedAccount);
+  const now = Date.now();
+  const chat = loadChat();
+  const mainMessages = Object.values(chat.messages || {}).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0);
+  const dms = readJson(DM_FILE, {});
+  const dmMessages = Object.values(dms).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0);
+  const servers = loadServers().servers;
+  let pendingCodes = 0;
+  for (const ch of emailVerificationChallenges.values()) if (ch.expiresAt > now) pendingCodes++;
+  const groupsAll = readJson(GROUPS_FILE, {});
+  res.json({ success: true, overview: {
+    usersJoined: approved.length,
+    onlineNow: approved.filter(a => presence(a) !== 'offline').length,
+    admins: approved.filter(a => a.isAdmin === true).length,
+    pendingAdminApps: approved.filter(a => a.application && a.application.status === 'pending').length,
+    pendingCodes,
+    pendingAppeals: archived.appeals.filter(a => a.status === 'pending').length,
+    bannedUsers: archived.accounts.length,
+    totalWarnings: approved.reduce((n, a) => n + warnCountOf(a), 0),
+    mutedNow: approved.filter(a => muteUntilOf(a) > now).length,
+    lockedNow: approved.filter(a => Number(a.accountLockedUntil || 0) > now).length,
+    servers: servers.length,
+    serverMembers: servers.reduce((n, s) => n + (s.members?.length || 0), 0),
+    bots: loadBots().bots.length,
+    groups: Object.values(groupsAll).reduce((n, l) => n + (Array.isArray(l) ? l.length : 0), 0),
+    mainMessages, dmMessages,
+    channels: chat.channels.length,
+  }});
+});
+
 app.post('/api/admin/users/:id/ban', (req, res) => {
   const me = chatUser(req, res); if (!me) return;
   if (!isOpenChatOwner(me)) return res.status(403).json({ success: false, message: 'Owner access required.' });
@@ -1304,9 +2312,324 @@ app.delete('/api/admin/blocklist/passwords/:hash', (req, res) => {
   writeJson(ARCHIVE_FILE, archived); res.json({ success: true, blockedPasswordHashes: archived.blockedPasswordHashes, blockedPasswordCount: archived.blockedPasswordHashes.length });
 });
 
+// ---------- owner chat log (chat_owner_log.txt) ----------
+// Written in the background (batched, non-blocking) so heavy chat traffic never
+// slows requests. Only metadata is recorded (time, server, channel, who) -
+// never message text. The owner panel reads just the last 25 lines.
+const OWNER_LOG_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'chat_owner_log.txt');
+const OWNER_LOG_MAX_BYTES = 5 * 1024 * 1024;
+const OWNER_LOG_TAIL_LINES = 25;
+let ownerLogQueue = [], ownerLogInflight = [], ownerLogTimer = null, ownerLogWriting = false;
+function logField(value, max = 60) {
+  return String(value ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').trim().slice(0, max);
+}
+function ownerLog(kind, detail) {
+  ownerLogQueue.push(`${new Date().toISOString()}  ${logField(kind, 12).padEnd(8)} ${logField(detail, 260)}`);
+  if (ownerLogQueue.length > 5000) ownerLogQueue.splice(0, ownerLogQueue.length - 5000);
+  if (!ownerLogTimer && !ownerLogWriting) { ownerLogTimer = setTimeout(flushOwnerLog, 250); ownerLogTimer.unref?.(); }
+}
+async function flushOwnerLog() {
+  ownerLogTimer = null;
+  if (ownerLogWriting || !ownerLogQueue.length) return;
+  ownerLogWriting = true;
+  ownerLogInflight = ownerLogQueue; ownerLogQueue = [];
+  try {
+    try {
+      const st = await fs.promises.stat(OWNER_LOG_FILE);
+      if (st.size > OWNER_LOG_MAX_BYTES) await fs.promises.rename(OWNER_LOG_FILE, OWNER_LOG_FILE + '.1');
+    } catch {}
+    await fs.promises.appendFile(OWNER_LOG_FILE, ownerLogInflight.join('\n') + '\n', { mode: 0o600 });
+  } catch { console.error('OpenChat owner log write failed.'); }
+  finally {
+    ownerLogInflight = []; ownerLogWriting = false;
+    if (ownerLogQueue.length && !ownerLogTimer) { ownerLogTimer = setTimeout(flushOwnerLog, 250); ownerLogTimer.unref?.(); }
+  }
+}
+async function readOwnerLogTail() {
+  let lines = [];
+  try {
+    const fh = await fs.promises.open(OWNER_LOG_FILE, 'r');
+    try {
+      const { size } = await fh.stat();
+      const len = Math.min(size, 32 * 1024);
+      const buf = Buffer.alloc(len);
+      if (len) await fh.read(buf, 0, len, size - len);
+      lines = buf.toString('utf8').split('\n');
+      if (size > len) lines.shift(); // first line may be cut in half
+    } finally { await fh.close(); }
+  } catch (err) { if (err.code !== 'ENOENT') throw err; }
+  return lines.filter(Boolean).concat(ownerLogInflight, ownerLogQueue).slice(-OWNER_LOG_TAIL_LINES);
+}
+process.on('exit', () => {
+  const rest = [...ownerLogQueue];
+  if (rest.length) { try { fs.appendFileSync(OWNER_LOG_FILE, rest.join('\n') + '\n', { mode: 0o600 }); } catch {} }
+});
+function whoLabel(author, account) {
+  const base = `${logField(author?.username || account?.username, 40)}${author?.isBot ? ' (bot)' : (account?.discriminator ? '#' + account.discriminator : '')}`;
+  return base;
+}
+app.get('/api/admin/owner-log', async (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  if (!isOpenChatOwner(me)) return res.status(403).json({ success: false, message: 'Owner access required.' });
+  try { res.json({ success: true, file: 'chat_owner_log.txt', lines: await readOwnerLogTail() }); }
+  catch { res.status(500).json({ success: false, message: 'Could not read the owner log.' }); }
+});
+
+// ---------- user-created servers + one-time join links ----------
+// Each server has its own member list and a "general" channel. Channel ids are
+// namespaced as "<serverId>:<channelId>" so the existing message routes work.
+// An invite link works for exactly one person and never expires.
+const SERVERS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'user-servers.json');
+const SERVERS_PER_ACCOUNT = 5;
+const SERVER_MAX_MEMBERS = 500;
+const OPEN_INVITES_PER_SERVER = 50;
+const INVITE_CODE_RE = /^[A-Za-z0-9_-]{12}$/;
+function loadServers() {
+  const data = readJson(SERVERS_FILE, {});
+  return { servers: Array.isArray(data?.servers) ? data.servers : [], invites: Array.isArray(data?.invites) ? data.invites : [] };
+}
+function saveServers(data) { writeJson(SERVERS_FILE, data); }
+function cleanServerText(value, max) {
+  return String(value ?? '').replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+function validateServerText(name, description) {
+  if (name.length < 2 || name.length > 48) return 'Server name must be 2–48 characters.';
+  const reserved = new Set(['openchat', String(loadServerConfig().name || '').toLowerCase()]);
+  if (reserved.has(name.toLowerCase())) return 'That name is reserved. Choose a different server name.';
+  if (findBadWord(name) || findBadWord(description)) return 'Please choose a friendlier name or description.';
+  return null;
+}
+function publicUserServer(srv, me, accounts) {
+  return {
+    id: srv.id, name: srv.name, description: srv.description || '', ownerId: srv.ownerId,
+    ownerName: accounts.find(a => a.id === srv.ownerId)?.username || 'Former member',
+    isOwner: srv.ownerId === me.id, memberCount: srv.members.length, createdAt: srv.createdAt,
+    isMember: srv.members.includes(me.id),
+    canModerate: isAdminAccount(me) && srv.ownerId !== me.id,
+    channels: srv.channels.map(c => ({ id: `${srv.id}:${c.id}`, name: c.name, cat: c.cat || 'Text Channels' })),
+  };
+}
+function newInvite(data, serverId, createdBy) {
+  let code;
+  do { code = crypto.randomBytes(9).toString('base64url'); } while (data.invites.some(i => i.code === code));
+  const invite = { code, serverId, createdBy, createdAt: Date.now(), usedBy: null, usedAt: null };
+  data.invites.push(invite);
+  return invite;
+}
+// Resolves "<serverId>:<channel>" (or a main-server channel) and checks the
+// account may use it. Returns null when it does not exist or is not allowed.
+function channelAccess(account, channelId, chat = loadChat()) {
+  const id = String(channelId || '');
+  const main = chat.channels.find(c => c.id === id);
+  if (main) return { serverId: null, serverName: null, channelId: id, channelName: main.name, memberIds: null };
+  const m = /^(srv-[a-f0-9-]+):([a-z0-9-]{1,32})$/.exec(id);
+  if (!m || !account) return null;
+  const srv = loadServers().servers.find(s => s.id === m[1]);
+  const channel = srv?.channels.find(c => c.id === m[2]);
+  if (!srv || !channel) return null;
+  if (!srv.members.includes(account.id) && !isAdminAccount(account)) return null;
+  return { serverId: srv.id, serverName: srv.name, channelId: id, channelName: channel.name, memberIds: new Set(srv.members) };
+}
+function removeAccountFromServers(accountId) {
+  const data = loadServers();
+  const owned = new Set(data.servers.filter(s => s.ownerId === accountId).map(s => s.id));
+  data.servers = data.servers.filter(s => !owned.has(s.id));
+  for (const s of data.servers) s.members = s.members.filter(id => id !== accountId);
+  data.invites = data.invites.filter(i => !owned.has(i.serverId) && i.createdBy !== accountId);
+  saveServers(data);
+  if (owned.size) {
+    const chat = loadChat();
+    for (const key of Object.keys(chat.messages)) if ([...owned].some(id => key.startsWith(id + ':'))) delete chat.messages[key];
+    saveChat(chat);
+  }
+}
+const serverCreateRateLimit = signedInRateLimit('server-create', 5, 60 * 60 * 1000);
+const serverEditRateLimit = signedInRateLimit('server-edit', 40, 60 * 60 * 1000);
+const inviteCreateRateLimit = signedInRateLimit('invite-create', 30, 60 * 60 * 1000);
+const inviteLookupRateLimit = signedInRateLimit('invite-lookup', 200, 10 * 60 * 1000);
+const inviteJoinRateLimit = signedInRateLimit('invite-join', 20, 60 * 60 * 1000);
+
+app.get('/api/servers', (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  const accounts = loadDb().accounts;
+  // The owner and admins are invited to every server: they see all of them
+  // and can chat/moderate anywhere (see the "All Users" rail dropdown).
+  const all = loadServers().servers;
+  const visible = isAdminAccount(me) ? all : all.filter(s => s.members.includes(me.id));
+  const servers = visible.map(s => publicUserServer(s, me, accounts));
+  res.json({ success: true, servers, limit: SERVERS_PER_ACCOUNT });
+});
+app.get('/api/public/stats', (_req, res) => {
+  const accounts = loadDb().accounts.filter(isApprovedAccount);
+  const online = accounts.filter(a => presence(a) !== 'offline').length;
+  res.json({ success: true, usersJoined: accounts.length, onlineNow: online });
+});
+app.get('/api/discover', (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  const db = loadDb();
+  const accounts = db.accounts.filter(isApprovedAccount);
+  const byId = new Map(accounts.map(a => [a.id, a]));
+  const friendsAll = readJson(FRIENDS_FILE, {});
+  const rel = friendsAll[me.id] || { friends: [], incoming: [], outgoing: [] };
+  const friendSet = new Set(rel.friends || []);
+  const degree = new Map();
+  for (const [uid, r] of Object.entries(friendsAll))
+    for (const f of (r?.friends || [])) degree.set(f, (degree.get(f) || 0) + 1);
+  const people = accounts.map(a => {
+    const theirs = new Set(friendsAll[a.id]?.friends || []);
+    const mutual = [...friendSet].filter(id => theirs.has(id)).length;
+    return {
+      ...cardOf(a),
+      friendCount: degree.get(a.id) || 0,
+      mutualFriends: mutual,
+      friendState: a.id === me.id ? 'self' : friendSet.has(a.id) ? 'friend' : (rel.incoming || []).includes(a.id) ? 'incoming' : (rel.outgoing || []).includes(a.id) ? 'outgoing' : 'none',
+    };
+  }).sort((x, y) => x.username.localeCompare(y.username));
+  const servers = loadServers().servers.map(s => publicUserServer(s, me, accounts))
+    .sort((x, y) => y.memberCount - x.memberCount || x.name.localeCompare(y.name));
+  const groupsAll = readJson(GROUPS_FILE, {});
+  const groups = Object.entries(groupsAll).flatMap(([ownerId, items]) =>
+    (Array.isArray(items) ? items : []).map(g => ({
+      id: g.id, name: g.name, description: g.description || '', ownerId,
+      ownerName: byId.get(ownerId)?.username || 'Former member',
+      memberCount: (g.members || []).length + 1,
+      isMember: ownerId === me.id || (g.members || []).includes(me.id),
+      mine: ownerId === me.id,
+      createdAt: g.createdAt || 0,
+    }))).sort((x, y) => y.memberCount - x.memberCount || x.name.localeCompare(y.name));
+  const dmReqStore = loadDmReq();
+  const dmRequests = dmReqStore.pending.filter(r => r.toId === me.id).map(r => dmReqUserView(r, db));
+  res.json({ success: true, servers, people, groups, dmRequests });
+});
+app.post('/api/servers', serverCreateRateLimit, (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  if (localBlocked(me)) return res.status(403).json({ success: false, localRestricted: true, message: LOCAL_MSG });
+  const name = cleanServerText(req.body?.name, 48), description = cleanServerText(req.body?.description, 240);
+  const problem = validateServerText(name, description);
+  if (problem) return res.status(400).json({ success: false, message: problem });
+  const data = loadServers();
+  if (data.servers.filter(s => s.ownerId === me.id).length >= SERVERS_PER_ACCOUNT)
+    return res.status(409).json({ success: false, message: `You can own up to ${SERVERS_PER_ACCOUNT} servers.` });
+  const srv = { id: `srv-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`, name, description, ownerId: me.id, members: [me.id],
+    channels: [{ id: 'general', name: 'general', cat: 'Text Channels' }], createdAt: Date.now() };
+  data.servers.push(srv);
+  const invite = newInvite(data, srv.id, me.id);
+  saveServers(data);
+  ownerLog('SERVER', `created "${logField(name)}" (${srv.id}) by ${whoLabel(null, me)}`);
+  res.json({ success: true, server: publicUserServer(srv, me, [me]), invite: { code: invite.code, path: `/join/${invite.code}` } });
+});
+app.patch('/api/servers/:id', serverEditRateLimit, (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  const data = loadServers(), srv = data.servers.find(s => s.id === req.params.id);
+  if (!srv || (!srv.members.includes(me.id) && !isAdminAccount(me))) return res.status(404).json({ success: false, message: 'Server not found.' });
+  if (srv.ownerId !== me.id && !isAdminAccount(me)) return res.status(403).json({ success: false, message: 'Only the server owner (or an admin) can change this.' });
+  const name = req.body?.name !== undefined ? cleanServerText(req.body.name, 48) : srv.name;
+  const description = req.body?.description !== undefined ? cleanServerText(req.body.description, 240) : (srv.description || '');
+  const problem = validateServerText(name, description);
+  if (problem) return res.status(400).json({ success: false, message: problem });
+  srv.name = name; srv.description = description;
+  saveServers(data);
+  res.json({ success: true, server: publicUserServer(srv, me, loadDb().accounts) });
+});
+app.delete('/api/servers/:id', serverEditRateLimit, (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  const data = loadServers(), srv = data.servers.find(s => s.id === req.params.id);
+  if (!srv || !srv.members.includes(me.id)) return res.status(404).json({ success: false, message: 'Server not found.' });
+  if (srv.ownerId !== me.id) return res.status(403).json({ success: false, message: 'Only the server owner can delete it.' });
+  data.servers = data.servers.filter(s => s.id !== srv.id);
+  data.invites = data.invites.filter(i => i.serverId !== srv.id);
+  saveServers(data);
+  const chat = loadChat();
+  for (const key of Object.keys(chat.messages)) if (key.startsWith(srv.id + ':')) delete chat.messages[key];
+  saveChat(chat);
+  ownerLog('SERVER', `deleted "${logField(srv.name)}" (${srv.id}) by ${whoLabel(null, me)}`);
+  res.json({ success: true });
+});
+app.post('/api/servers/:id/join', serverEditRateLimit, (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  if (localBlocked(me)) return res.status(403).json({ success: false, localRestricted: true, message: LOCAL_MSG });
+  const data = loadServers(), srv = data.servers.find(s => s.id === req.params.id);
+  if (!srv) return res.status(404).json({ success: false, message: 'Server not found.' });
+  if (!srv.members.includes(me.id)) {
+    if (srv.members.length >= SERVER_MAX_MEMBERS) return res.status(409).json({ success: false, message: 'This server is full.' });
+    srv.members.push(me.id);
+    saveServers(data);
+    ownerLog('JOIN', `[${logField(srv.name)}] ${whoLabel(null, me)} (discover)`);
+  }
+  res.json({ success: true, server: publicUserServer(srv, me, loadDb().accounts) });
+});
+app.post('/api/servers/:id/leave', serverEditRateLimit, (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  const data = loadServers(), srv = data.servers.find(s => s.id === req.params.id);
+  if (!srv || !srv.members.includes(me.id)) return res.status(404).json({ success: false, message: 'Server not found.' });
+  if (srv.ownerId === me.id) return res.status(400).json({ success: false, message: 'Owners cannot leave. Delete the server instead.' });
+  srv.members = srv.members.filter(id => id !== me.id);
+  saveServers(data);
+  ownerLog('LEAVE', `[${logField(srv.name)}] ${whoLabel(null, me)}`);
+  res.json({ success: true });
+});
+// New one-time, never-expiring invite link. "main" is the built-in OpenChat server.
+app.post('/api/servers/:id/invites', inviteCreateRateLimit, (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  const data = loadServers();
+  let serverId = 'main', serverName = loadServerConfig().name;
+  if (req.params.id === 'main') {
+    if (!isOpenChatOwner(me)) return res.status(403).json({ success: false, message: 'Only the OpenChat owner can create links for this server.' });
+  } else {
+    const srv = data.servers.find(s => s.id === req.params.id);
+    if (!srv || (!srv.members.includes(me.id) && !isAdminAccount(me))) return res.status(404).json({ success: false, message: 'Server not found.' });
+    if (srv.ownerId !== me.id && !isAdminAccount(me)) return res.status(403).json({ success: false, message: 'Only the server owner or an admin can create invite links.' });
+    serverId = srv.id; serverName = srv.name;
+  }
+  if (data.invites.filter(i => i.serverId === serverId && !i.usedBy).length >= OPEN_INVITES_PER_SERVER)
+    return res.status(409).json({ success: false, message: `This server already has ${OPEN_INVITES_PER_SERVER} unused links. Share one of them first.` });
+  const invite = newInvite(data, serverId, me.id);
+  saveServers(data);
+  ownerLog('INVITE', `[${logField(serverName)}] new one-time link by ${whoLabel(null, me)}`);
+  res.json({ success: true, invite: { code: invite.code, path: `/join/${invite.code}` } });
+});
+function inviteView(me, invite, data) {
+  if (invite.serverId === 'main') {
+    const cfg = publicServerConfig();
+    return { code: invite.code, serverId: 'main', name: cfg.name, description: cfg.description, memberCount: loadDb().accounts.length, isMember: true, status: 'member' };
+  }
+  const srv = data.servers.find(s => s.id === invite.serverId);
+  if (!srv) return null;
+  const isMember = srv.members.includes(me.id);
+  return { code: invite.code, serverId: srv.id, name: srv.name, description: srv.description || '', memberCount: srv.members.length, isMember, status: isMember ? 'member' : (invite.usedBy ? 'used' : 'open') };
+}
+app.get('/api/invites/:code', inviteLookupRateLimit, (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  if (!INVITE_CODE_RE.test(req.params.code)) return res.status(404).json({ success: false, message: 'This invite link is not valid.' });
+  const data = loadServers();
+  const invite = data.invites.find(i => i.code === req.params.code);
+  const view = invite && inviteView(me, invite, data);
+  if (!view) return res.status(404).json({ success: false, message: 'This invite link is no longer valid.' });
+  res.json({ success: true, invite: view });
+});
+app.post('/api/invites/:code/join', inviteJoinRateLimit, (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  if (!INVITE_CODE_RE.test(req.params.code)) return res.status(404).json({ success: false, message: 'This invite link is not valid.' });
+  const data = loadServers();
+  const invite = data.invites.find(i => i.code === req.params.code);
+  if (!invite) return res.status(404).json({ success: false, message: 'This invite link is no longer valid.' });
+  if (invite.serverId === 'main') return res.json({ success: true, serverId: 'main', already: true });
+  const srv = data.servers.find(s => s.id === invite.serverId);
+  if (!srv) return res.status(404).json({ success: false, message: 'This invite link is no longer valid.' });
+  if (srv.members.includes(me.id)) return res.json({ success: true, serverId: srv.id, already: true });
+  if (invite.usedBy) return res.status(410).json({ success: false, message: 'This invite link has already been used.' });
+  if (srv.members.length >= SERVER_MAX_MEMBERS) return res.status(409).json({ success: false, message: 'This server is full.' });
+  srv.members.push(me.id);
+  invite.usedBy = me.id; invite.usedAt = Date.now();
+  saveServers(data);
+  ownerLog('JOIN', `[${logField(srv.name)}] ${whoLabel(null, me)}`);
+  res.json({ success: true, serverId: srv.id, already: false });
+});
+
 // Group directories are discoverable for @mentions; edits and deletions remain owner-only.
 app.get('/api/groups', (req, res) => {
-  const me = chatUser(req, res); if (!me) return;
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const me = ctx.account;
   const all = readJson(GROUPS_FILE, {}), db = loadDb();
   // Groups are discoverable across OpenChat so mentions resolve for everyone;
   // ownership still controls edit/delete access below.
@@ -1364,8 +2687,111 @@ app.delete('/api/groups/:id', groupUpdateRateLimit, (req, res) => {
   res.json({ success: true, groups: mine });
 });
 function notificationActor(a) {
-  return { id: a.id, username: a.username, discriminator: a.discriminator, avatar: a.avatar || null };
+  return { id: a.id, username: a.username, discriminator: a.discriminator, avatar: avatarOf(a), avatarOutline: a.avatarOutline || 'none' };
 }
+// ---------- Web Push (notifications even with every tab closed) ----------
+// VAPID keys are generated once and stored in push-vapid.json. Payloads are
+// encrypted per-subscription with RFC 8291 (aes128gcm) — no dependencies.
+const PUSH_SUBS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'push-subscriptions.json');
+const PUSH_KEYS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'push-vapid.json');
+function loadPushSubs() {
+  const d = readJson(PUSH_SUBS_FILE, {});
+  return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+}
+function savePushSubs(d) { writeJson(PUSH_SUBS_FILE, d); }
+function vapidKeys() {
+  const d = readJson(PUSH_KEYS_FILE, null);
+  if (d && d.publicKey && d.privateKey) return d;
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const pub = publicKey.export({ type: 'spki', format: 'der' }).slice(-65);
+  const rec = { publicKey: pub.toString('base64url'), privateKey: privateKey.export({ type: 'pkcs8', format: 'der' }).toString('base64url') };
+  writeJson(PUSH_KEYS_FILE, rec);
+  return rec;
+}
+function hkdfExpand(prk, info, len) {
+  let out = Buffer.alloc(0), t = Buffer.alloc(0);
+  for (let counter = 1; out.length < len; counter++) {
+    t = crypto.createHmac('sha256', prk).update(Buffer.concat([t, Buffer.from(info), Buffer.from([counter])])).digest();
+    out = Buffer.concat([out, t]);
+  }
+  return out.slice(0, len);
+}
+function encryptPushPayload(receiverPubB64, authB64, plaintext) {
+  const receiverPub = Buffer.from(receiverPubB64, 'base64url');
+  const auth = Buffer.from(authB64, 'base64url');
+  const eph = crypto.createECDH('prime256v1');
+  eph.generateKeys();
+  const senderPub = eph.getPublicKey();
+  const shared = eph.computeSecret(receiverPub);
+  const salt = crypto.randomBytes(16);
+  const prk1 = crypto.createHmac('sha256', auth).update(shared).digest();
+  const prk = crypto.createHmac('sha256', salt).update(prk1).digest();
+  const info = Buffer.concat([salt.length ? Buffer.from('WebPushInfo\0') : Buffer.alloc(0), receiverPub, senderPub]);
+  const cek = hkdfExpand(prk, Buffer.concat([Buffer.from('Content-Encoding: aes128gcm\0'), info]), 16);
+  const nonce = hkdfExpand(prk, Buffer.concat([Buffer.from('Content-Encoding: nonce\0'), info]), 12);
+  const cipher = crypto.createCipheriv('aes-128-gcm', cek, nonce);
+  const enc = Buffer.concat([cipher.update(Buffer.from(plaintext, 'utf8')), cipher.final()]);
+  const header = Buffer.concat([salt, Buffer.from([0, 16, 0, 0, senderPub.length]), senderPub]);
+  return { body: Buffer.concat([header, enc, cipher.getAuthTag()]), senderPub };
+}
+async function sendWebPush(sub, payloadObj) {
+  const { body, senderPub } = encryptPushPayload(sub.keys.p256dh, sub.keys.auth, JSON.stringify(payloadObj));
+  const keys = vapidKeys();
+  const privKey = crypto.createPrivateKey({ key: Buffer.from(keys.privateKey, 'base64url'), format: 'der', type: 'pkcs8' });
+  const audience = new URL(sub.endpoint).origin;
+  const now = Math.floor(Date.now() / 1000);
+  const enc = v => Buffer.from(v).toString('base64url');
+  const signingInput = `${enc(JSON.stringify({ typ: 'JWT', alg: 'ES256' }))}.${enc(JSON.stringify({ aud: audience, exp: now + 12 * 3600, sub: 'mailto:owner@openchat.local' }))}`;
+  const sig = crypto.sign('sha256', Buffer.from(signingInput), { key: privKey, dsaEncoding: 'ieee-p1363' });
+  const res = await fetch(sub.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `vapid t=${signingInput}.${enc(sig)}, k=${keys.publicKey}`,
+      'Crypto-Key': `p256dh=${senderPub.toString('base64url')}`,
+      'Content-Encoding': 'aes128gcm',
+      'Content-Type': 'application/octet-stream',
+      TTL: '3600',
+    },
+    body,
+  });
+  return res.status;
+}
+async function sendPushToUser(userId, payload) {
+  const all = loadPushSubs();
+  const subs = Array.isArray(all[userId]) ? all[userId] : [];
+  if (!subs.length) return;
+  const alive = [];
+  for (const sub of subs) {
+    try {
+      const st = await sendWebPush(sub, payload);
+      if (st !== 404 && st !== 410) alive.push(sub);
+    } catch { alive.push(sub); }
+  }
+  if (alive.length !== subs.length) { all[userId] = alive; savePushSubs(all); }
+}
+app.get('/api/push/public-key', (_req, res) => res.json({ success: true, key: vapidKeys().publicKey }));
+app.post('/api/push/subscribe', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const sub = req.body?.subscription;
+  if (!sub || !sub.endpoint || !sub.keys?.p256dh || !sub.keys?.auth)
+    return res.status(400).json({ success: false, message: 'Invalid subscription.' });
+  const all = loadPushSubs();
+  const list = Array.isArray(all[ctx.account.id]) ? all[ctx.account.id] : [];
+  const rest = list.filter(s => s.endpoint !== sub.endpoint);
+  rest.push({ endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } });
+  all[ctx.account.id] = rest.slice(-10);
+  savePushSubs(all);
+  res.json({ success: true });
+});
+app.post('/api/push/unsubscribe', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const endpoint = String(req.body?.endpoint || '');
+  const all = loadPushSubs();
+  if (Array.isArray(all[ctx.account.id])) all[ctx.account.id] = all[ctx.account.id].filter(s => s.endpoint !== endpoint);
+  savePushSubs(all);
+  res.json({ success: true });
+});
+
 function addNotification(userId, data) {
   if (!userId) return;
   const all = readJson(NOTIFICATIONS_FILE, {});
@@ -1386,6 +2812,8 @@ function addNotification(userId, data) {
   if (list.length > 200) list.splice(0, list.length - 200);
   all[userId] = list;
   writeJson(NOTIFICATIONS_FILE, all);
+  const saved = list[list.length - 1];
+  sendPushToUser(userId, { title: saved.title, body: saved.body, url: '/', type: saved.type, tag: 'openchat-' + saved.id }).catch(() => {});
 }
 function relOf(fr, id) { return (fr[id] ??= { friends: [], incoming: [], outgoing: [] }); }
 function userCard(a) { return cardOf(a); }
@@ -1396,8 +2824,8 @@ function hasMessageToken(content, token) {
   const escaped = String(token).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(^|[^A-Za-z0-9_.-])${escaped}(?=$|[^A-Za-z0-9_.-])`, 'i').test(String(content || ''));
 }
-function collectMessageMentionTargets(sender, content, target) {
-  const accounts = loadDb().accounts;
+function collectMessageMentionTargets(sender, content, target, scopeIds = null) {
+  const accounts = loadDb().accounts.filter(a => !scopeIds || scopeIds.has(a.id));
   const accountIds = new Set(accounts.map(a => a.id));
   const recipients = new Map();
   const add = (id, category) => {
@@ -1437,18 +2865,21 @@ function collectMessageMentionTargets(sender, content, target) {
   }
   return recipients;
 }
-function notifyChannelMessage(sender, channel, content) {
+function notifyChannelMessage(sender, channel, content, access = null) {
   const target = { view: 'server', channel };
-  const targeted = collectMessageMentionTargets(sender, content, target);
+  if (access?.serverId) target.server = access.serverId;
+  const where = access?.serverId ? `${access.serverName} › #${access.channelName}` : `#${channel}`;
+  const targeted = collectMessageMentionTargets(sender, content, target, access?.memberIds || null);
   for (const recipient of loadDb().accounts) {
     if (recipient.id === sender.id) continue;
+    if (access?.memberIds && !access.memberIds.has(recipient.id)) continue;
     const category = targeted.get(recipient.id) || 'activity';
     const mention = category === 'mention', group = category === 'group';
     addNotification(recipient.id, {
       type: mention ? 'mention' : group ? 'group_mention' : 'channel_message',
       category,
       important: mention,
-      title: mention ? `You were mentioned in #${channel}` : group ? `Group mention in #${channel}` : `#${channel}`,
+      title: mention ? `You were mentioned in ${where}` : group ? `Group mention in ${where}` : where,
       body: `${sender.username}: ${content}`,
       actor: notificationActor(sender),
       target,
@@ -1510,7 +2941,9 @@ app.delete('/api/notifications', (req, res) => {
 app.get('/api/messages/saved', (req, res) => {
   const me = chatUser(req, res); if (!me) return;
   const all = readJson(SAVED_MESSAGES_FILE, {});
-  res.json({ success: true, messages: Array.isArray(all[me.id]) ? all[me.id].slice(-300).reverse() : [] });
+  const list = Array.isArray(all[me.id]) ? all[me.id].slice(-300).reverse() : [];
+  withAuthorAvatars(list.map((x) => x && x.message).filter(Boolean));
+  res.json({ success: true, messages: list });
 });
 app.post('/api/messages/saved', (req, res) => {
   const me = chatUser(req, res); if (!me) return;
@@ -1520,7 +2953,7 @@ app.post('/api/messages/saved', (req, res) => {
   if (scope === 'channel') {
     conversation = String(req.body?.channel ?? '');
     const chat = loadChat();
-    if (!chat.channels.some(c => c.id === conversation)) return res.status(404).json({ success: false, message: 'Channel not found.' });
+    if (!channelAccess(me, conversation, chat)) return res.status(404).json({ success: false, message: 'Channel not found.' });
     message = (chat.messages[conversation] ?? []).find((m) => m.id === messageId);
   } else {
     const other = String(req.body?.with ?? '');
@@ -1552,7 +2985,7 @@ app.post('/api/messages/report', messageReportRateLimit, (req, res) => {
   if (scope === 'channel') {
     conversation = String(req.body?.channel ?? '');
     const chat = loadChat();
-    if (!chat.channels.some(c => c.id === conversation)) return res.status(404).json({ success: false, message: 'Channel not found.' });
+    if (!channelAccess(me, conversation, chat)) return res.status(404).json({ success: false, message: 'Channel not found.' });
     message = (chat.messages[conversation] ?? []).find((m) => m.id === messageId);
   } else {
     const other = String(req.body?.with ?? '');
@@ -1575,7 +3008,8 @@ app.post('/api/messages/report', messageReportRateLimit, (req, res) => {
 const without = (arr, id) => arr.filter((x) => x !== id);
 
 app.get('/api/friends', (req, res) => {
-  const me = chatUser(req, res); if (!me) return;
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const me = ctx.account;
   const db = loadDb();
   const r = readJson(FRIENDS_FILE, {})[me.id] ?? { friends: [], incoming: [], outgoing: [] };
   const pick = (ids) => ids.map((id) => db.accounts.find((a) => a.id === id)).filter(Boolean).map(userCard);
@@ -1584,6 +3018,7 @@ app.get('/api/friends', (req, res) => {
 
 app.post('/api/friends/request', friendRequestRateLimit, (req, res) => {
   const me = chatUser(req, res); if (!me) return;
+  if (localBlocked(me)) return res.status(403).json({ success: false, localRestricted: true, message: LOCAL_MSG });
   const raw = String(req.body?.username ?? '').trim();
   const [name, disc] = raw.split('#');
   if (!name) return res.status(400).json({ success: false, message: 'Type a username.' });
@@ -1634,44 +3069,163 @@ app.delete('/api/friends/:id', (req, res) => {
   res.json({ success: true });
 });
 
+// Seen ticks: every message carries seenBy (account ids that have fetched the
+// conversation/channel). The author is recorded at send time; anyone else
+// fetching the list marks the message seen. Clients show ✓ sent / ✓✓ seen.
+function markSeen(list, readerId) {
+  if (!readerId) return false;
+  let changed = false;
+  for (const m of list) {
+    if (!m || typeof m !== 'object') continue;
+    if (!Array.isArray(m.seenBy)) m.seenBy = [];
+    if (m.author?.id === readerId || m.seenBy.includes(readerId)) continue;
+    m.seenBy.push(readerId);
+    changed = true;
+  }
+  return changed;
+}
+function seenByAuthor(ctx) {
+  return [...new Set([ctx.author?.id, ctx.account?.id].filter(Boolean))];
+}
+
 function dmKey(a, b) { return [a, b].sort().join('|'); }
+// DM requests: you can DM someone who is not your friend, but the first
+// message becomes a request they must accept before the thread opens.
+const DMREQ_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'dm-requests.json');
+function loadDmReq() {
+  const d = readJson(DMREQ_FILE, {});
+  return {
+    pending: Array.isArray(d?.pending) ? d.pending : [],
+    accepted: Array.isArray(d?.accepted) ? d.accepted : [],
+  };
+}
+function saveDmReq(d) { writeJson(DMREQ_FILE, d); }
+function dmAccepted(a, b) { return areFriends(a, b) || loadDmReq().accepted.includes(dmKey(a, b)); }
+function dmReqUserView(r, db) {
+  const from = db.accounts.find(a => a.id === r.fromId);
+  return {
+    fromId: r.fromId, toId: r.toId, content: r.content || '', ts: r.ts || 0,
+    from: from ? cardOf(from) : null,
+  };
+}
+app.get('/api/dm/requests', (req, res) => {
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const me = ctx.account, db = loadDb(), store = loadDmReq();
+  res.json({
+    success: true,
+    incoming: store.pending.filter(r => r.toId === me.id).map(r => dmReqUserView(r, db)),
+    outgoing: store.pending.filter(r => r.fromId === me.id).map(r => dmReqUserView(r, db)),
+  });
+});
+app.post('/api/dm/requests/accept', (req, res) => {
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const me = ctx.account, fromId = String(req.body?.fromId || '');
+  const store = loadDmReq();
+  const idx = store.pending.findIndex(r => r.fromId === fromId && r.toId === me.id);
+  if (idx < 0) return res.status(404).json({ success: false, message: 'No such DM request.' });
+  const [req1] = store.pending.splice(idx, 1);
+  const key = dmKey(me.id, fromId);
+  if (!store.accepted.includes(key)) store.accepted.push(key);
+  saveDmReq(store);
+  // Deliver the held first message into the thread now that it is accepted.
+  if (req1.content || req1.attachment) {
+    const dms = readJson(DM_FILE, {});
+    const list = (dms[key] ??= []);
+    const ts = Math.max(Date.now(), (list.at(-1)?.ts ?? 0) + 1);
+    list.push({ id: `${ts}-${crypto.randomBytes(3).toString('hex')}`, ts, content: req1.content || '', author: req1.author, replyTo: null, attachment: req1.attachment || null, reactions: {}, pinned: false, editedAt: null, seenBy: [req1.fromId] });
+    if (list.length > 500) list.splice(0, list.length - 500);
+    writeJson(DM_FILE, dms);
+  }
+  addNotification(fromId, {
+    type: 'dm_request_accepted', category: 'activity', important: true,
+    title: 'DM request accepted',
+    body: `${me.username} accepted your DM request. You can DM now.`,
+    actor: { id: me.id, username: me.username, avatar: avatarOf(me) || null, avatarOutline: me.avatarOutline || 'none', isBot: false },
+    target: { view: 'dm', dm: me.id },
+  });
+  res.json({ success: true });
+});
+app.post('/api/dm/requests/decline', (req, res) => {
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const me = ctx.account, fromId = String(req.body?.fromId || '');
+  const store = loadDmReq();
+  const before = store.pending.length;
+  store.pending = store.pending.filter(r => !(r.fromId === fromId && r.toId === me.id));
+  saveDmReq(store);
+  res.json({ success: true, removed: before - store.pending.length });
+});
+
 function areFriends(a, b) { return !!readJson(FRIENDS_FILE, {})[a]?.friends?.includes(b); }
 
 app.get('/api/dm/messages', (req, res) => {
-  const me = chatUser(req, res); if (!me) return;
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const me = ctx.account;
   const other = String(req.query.with ?? '');
-  if (!areFriends(me.id, other)) return res.status(403).json({ success: false, message: 'You can only message friends.' });
-  res.json({ success: true, messages: (readJson(DM_FILE, {})[dmKey(me.id, other)] ?? []).slice(-100) });
+  if (!dmAccepted(me.id, other) && !loadDmReq().pending.some(r => (r.fromId === me.id || r.toId === me.id) && (r.fromId === other || r.toId === other)))
+    return res.status(403).json({ success: false, message: 'You can only message friends, or accept a DM request first.' });
+  const dms = readJson(DM_FILE, {});
+  const key = dmKey(me.id, other);
+  const list = dms[key] ?? [];
+  if (markSeen(list, me.id)) { dms[key] = list; writeJson(DM_FILE, dms); }
+  const beforeDm = Number(req.query.before || 0);
+  const filteredDm = beforeDm > 0 ? list.filter(m => Number(m.ts || 0) < beforeDm) : list;
+  const pageDm = filteredDm.slice(-100);
+  res.json({ success: true, messages: withAuthorAvatars(pageDm), hasMore: filteredDm.length > pageDm.length });
 });
 app.post('/api/dm/messages', dmMessageRateLimit, (req, res) => {
-  const me = chatUser(req, res); if (!me) return;
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const me = ctx.account;
   const restriction = activeChatRestriction(me, 'dm'); if (restriction) return res.status(restriction.status).json(restriction);
+  if (localBlocked(me)) return res.status(403).json({ success: false, localRestricted: true, message: LOCAL_MSG });
   const to = String(req.body?.to ?? '');
   const content = String(req.body?.content ?? '').trim().slice(0, 2000);
   const attachment = validAttachment(req.body?.attachment);
   if (!content && !attachment) return res.status(400).json({ success: false, message: 'Empty message.' });
-  if (!areFriends(me.id, to)) return res.status(403).json({ success: false, message: 'You can only message friends.' });
+  if (!dmAccepted(me.id, to)) {
+    // First contact with a non-friend becomes a DM request: hold the message
+    // until they accept (delivered then, via /api/dm/requests/accept).
+    const recipient0 = loadDb().accounts.find(account => account.id === to);
+    if (!recipient0 || !isApprovedAccount(recipient0)) return res.status(404).json({ success: false, message: 'User not found.' });
+    const store = loadDmReq();
+    let pend = store.pending.find(r => r.fromId === ctx.author.id && r.toId === to);
+    if (!pend) {
+      pend = { fromId: ctx.author.id, accountId: me.id, toId: to, content, attachment, author: ctx.author, ts: Date.now() };
+      store.pending.push(pend);
+    } else { pend.content = content; pend.attachment = attachment; pend.ts = Date.now(); }
+    saveDmReq(store);
+    addNotification(to, {
+      type: 'dm_request', category: 'activity', important: true,
+      title: `DM request from ${ctx.author.username}`,
+      body: content || 'sent you a DM request',
+      actor: { id: ctx.author.id, username: ctx.author.username, avatar: avatarOf(ctx.author) || avatarOf(me), avatarOutline: ctx.author.avatarOutline || me.avatarOutline || 'none', isBot: !!ctx.author.isBot },
+      target: { view: 'friends' },
+    });
+    return res.json({ success: true, dmRequestSent: true, message: 'DM request sent — they need to accept it before you can DM.' });
+  }
   const dms = readJson(DM_FILE, {});
   const list = (dms[dmKey(me.id, to)] ??= []);
   const replyTarget = req.body?.replyToId ? list.find((m) => m.id === String(req.body.replyToId)) : null;
   const ts = Math.max(Date.now(), (list.at(-1)?.ts ?? 0) + 1);
   list.push({ id: `${ts}-${crypto.randomBytes(3).toString('hex')}`, ts, content,
-    author: { id: me.id, username: me.username, discriminator: me.discriminator },
+    author: ctx.author,
     replyTo: replyTarget ? { id: replyTarget.id, username: replyTarget.author?.username || 'Unknown', content: String(replyTarget.content || '').slice(0, 180) } : null,
-    attachment, reactions: {}, pinned: false, editedAt: null });
+    attachment, reactions: {}, pinned: false, editedAt: null, seenBy: seenByAuthor(ctx) });
   if (list.length > 500) list.splice(0, list.length - 500);
   writeJson(DM_FILE, dms);
+  ownerLog('DM', `direct message <- ${whoLabel(ctx.author, me)}`);
   const recipient = loadDb().accounts.find(account => account.id === to);
   const mentioned = userIsMentioned(recipient, content);
+  const senderName = ctx.author.username;
   addNotification(to, {
     type: 'direct_message', category: mentioned ? 'mention' : 'activity', important: mentioned,
-    title: mentioned ? `${me.username} mentioned you` : `Message from ${me.username}`,
-    body: content, actor: notificationActor(me), target: { view: 'dm', dm: me.id }
+    title: mentioned ? `${senderName} mentioned you` : `Message from ${senderName}`,
+    body: content, actor: { id: ctx.author.id, username: senderName, avatar: avatarOf(ctx.author) || avatarOf(me), avatarOutline: ctx.author.avatarOutline || me.avatarOutline || 'none', isBot: !!ctx.bot }, target: { view: 'dm', dm: me.id }
   });
   res.json({ success: true });
 });
 app.patch('/api/dm/messages/:id', (req, res) => {
-  const me = chatUser(req, res); if (!me) return;
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const me = ctx.account, selfId = ctx.author.id;
   const other = String(req.query.with ?? '');
   if (!areFriends(me.id, other)) return res.status(403).json({ success: false, message: 'You can only message friends.' });
   const dms = readJson(DM_FILE, {});
@@ -1680,31 +3234,32 @@ app.patch('/api/dm/messages/:id', (req, res) => {
   if (!message) return res.status(404).json({ success: false, message: 'Message not found.' });
   const b = req.body ?? {};
   if (b.content !== undefined) {
-    if (message.author.id !== me.id) return res.status(403).json({ success: false, message: 'You can only edit your own messages.' });
+    if (message.author.id !== selfId) return res.status(403).json({ success: false, message: 'You can only edit your own messages.' });
     const content = String(b.content).trim().slice(0, 2000);
     if (!content) return res.status(400).json({ success: false, message: 'Message cannot be empty.' });
     message.content = content; message.editedAt = Date.now();
   }
   if (typeof b.pinned === 'boolean') {
-    if (message.author?.id !== me.id) return res.status(403).json({ success: false, message: 'You can only pin your own messages.' });
+    if (message.author?.id !== selfId) return res.status(403).json({ success: false, message: 'You can only pin your own messages.' });
     message.pinned = b.pinned;
   }
   if (typeof b.reaction === 'string') {
     if (!ALLOWED_REACTIONS.has(b.reaction)) return res.status(400).json({ success: false, message: 'Unsupported reaction.' });
     message.reactions ??= {};
     const users = Array.isArray(message.reactions[b.reaction]) ? message.reactions[b.reaction] : [];
-    message.reactions[b.reaction] = users.includes(me.id) ? users.filter((id) => id !== me.id) : [...users, me.id];
+    message.reactions[b.reaction] = users.includes(selfId) ? users.filter((id) => id !== selfId) : [...users, selfId];
     if (!message.reactions[b.reaction].length) delete message.reactions[b.reaction];
   }
   dms[dmKey(me.id, other)] = list; writeJson(DM_FILE, dms);
   res.json({ success: true, message });
 });
 app.delete('/api/dm/messages/:id', (req, res) => {
-  const me = chatUser(req, res); if (!me) return;
+  const ctx = actorUser(req, res); if (!ctx) return;
+  const me = ctx.account;
   const other = String(req.query.with ?? '');
   const dms = readJson(DM_FILE, {});
   const list = dms[dmKey(me.id, other)] ?? [];
-  const i = list.findIndex((m) => m.id === req.params.id && m.author.id === me.id);
+  const i = list.findIndex((m) => m.id === req.params.id && m.author.id === ctx.author.id);
   if (i < 0) return res.status(404).json({ success: false, message: 'Not found.' });
   list.splice(i, 1);
   writeJson(DM_FILE, dms);
@@ -1715,7 +3270,20 @@ app.delete('/api/dm/messages/:id', (req, res) => {
 function authed(req, res) {
   const db = loadDb();
   const account = accountForToken(db, req);
-  if (!account) { res.status(401).json({ success: false, message: 'Not signed in.' }); return null; }
+  if (!account) {
+    const td = testDoneHit(req);
+    if (td) { res.status(403).json({ success: false, testDone: true, username: td.username, message: 'test done by mrpower' }); return null; }
+    res.status(401).json({ success: false, message: 'Not signed in.' }); return null;
+  }
+  if (!isApprovedAccount(account)) {
+    res.status(403).json({ success: false, pendingApproval: true, message: 'Your account is waiting for owner approval.' });
+    return null;
+  }
+  const lockedUntilB = accountLocked(account);
+  if (lockedUntilB) {
+    res.status(403).json({ success: false, accountLocked: true, until: lockedUntilB, message: 'Your account is locked. You cannot access OpenChat until the lock expires.' });
+    return null;
+  }
   if (account.forcePasswordChange === true && req.path !== '/api/account/password') {
     res.status(403).json({ success:false, passwordChangeRequired:true, message:'Set a new password before using OpenChat.' });
     return null;
@@ -1748,6 +3316,13 @@ app.patch('/api/account/profile', profileUpdateRateLimit, (req, res) => {
       return res.status(409).json({ success: false, message: 'That username is already taken.' });
     account.username = clean;
   }
+  if (b.displayName !== undefined) {
+    const name = String(b.displayName).replace(/[\u0000-\u001f\u007f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 32);
+    if (name && findBadWord(name)) return bad('Please choose a friendlier display name.');
+    if (name && !isOpenChatOwner(account) && (name.toLowerCase() === OPENCHAT_OWNER_USERNAME || name.toLowerCase() === 'openchat'))
+      return res.status(403).json({ success: false, message: 'That display name is reserved.' });
+    account.displayName = name;
+  }
   if (b.bio !== undefined) account.bio = String(b.bio).slice(0, 190);
   if (b.customStatus !== undefined) account.customStatus = String(b.customStatus).trim().slice(0, 60);
   if (b.status !== undefined) {
@@ -1759,12 +3334,25 @@ app.patch('/api/account/profile', profileUpdateRateLimit, (req, res) => {
     else if (/^#[0-9a-f]{6}$/i.test(String(b.banner))) account.banner = String(b.banner).toLowerCase();
     else return bad('Banner must be a hex colour like #7c5cff.');
   }
+  if (b.profileEffect !== undefined) {
+    const effect = String(b.profileEffect);
+    if (!PROFILE_EFFECTS.has(effect)) return bad('Choose one of the listed profile effects.');
+    account.profileEffect = effect;
+  }
   if (b.avatarOutline !== undefined) {
     const value = String(b.avatarOutline);
     const ringStyles = new Set(['none', 'rainbow', 'gold', 'rose', 'ocean', 'neon-pink', 'neon-green', 'aurora', 'fire', 'ice', 'galaxy', 'pulse', 'dashed']);
     if (!ringStyles.has(value) && !/^#[0-9a-f]{6}$/i.test(value)) return bad('Choose a listed avatar ring or enter a hex colour like #7c5cff.');
     account.avatarOutline = value.startsWith('#') ? value.toLowerCase() : value;
   }
+  if (b.avatarEmojis !== undefined) {
+    const allowed = new Set(['🍉','🍍','🍓','🍒','🍋','🍇','🍑','🥝','🥭','🍌','🍎','🍐','🌶️','🍄','🌸','🌻','⭐','🔥','💎','👑','🦋','🐱','🎀','⚡','❄️','🌈']);
+    if (!Array.isArray(b.avatarEmojis) || b.avatarEmojis.length > 3) return bad('You can add up to 3 emojis around your picture.');
+    const picked = b.avatarEmojis.map(e => String(e));
+    if (picked.some(e => !allowed.has(e))) return bad('Pick emojis from the list.');
+    account.avatarEmojis = [...new Set(picked)];
+  }
+  applyIdentityHashes(account);
   saveDb(db);
   res.json({ success: true, user: publicAccount(account) });
 });
@@ -1802,6 +3390,174 @@ app.post('/api/account/avatar', avatarRateLimit, (req, res) => {
   account.avatar = `/avatars/${avatarBase(account.id)}.${ext}?v=${Date.now()}`;
   saveDb(db);
   res.json({ success: true, user: publicAccount(account) });
+});
+
+function removeBannerFiles(id) {
+  for (const ext of ['png', 'jpg', 'webp']) {
+    try { fs.unlinkSync(path.join(AVATAR_DIR, `${avatarBase(id)}-banner.${ext}`)); } catch {}
+  }
+}
+app.post('/api/account/banner', avatarRateLimit, (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const { db, account } = ctx;
+  const data = req.body?.data;
+  if (data === null) {
+    removeBannerFiles(account.id); account.bannerImage = null; saveDb(db);
+    return res.json({ success: true, user: publicAccount(account) });
+  }
+  const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(data ?? ''));
+  if (!m) return res.status(400).json({ success: false, message: 'Send a PNG, JPEG or WebP image.' });
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 1024 * 1024) return res.status(413).json({ success: false, message: 'Banner is too large (max 1 MB).' });
+  const head = buf.subarray(0, 12);
+  const validSignature =
+    (m[1] === 'png' && head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG') ||
+    (m[1] === 'jpeg' && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) ||
+    (m[1] === 'webp' && head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP');
+  if (!validSignature || !isSafeImageBuffer(m[1], buf)) return res.status(400).json({ success: false, message: 'That image is invalid or its dimensions are too large (maximum 4096 × 4096).' });
+  removeBannerFiles(account.id);
+  const ext = m[1] === 'jpeg' ? 'jpg' : m[1];
+  const file = path.join(AVATAR_DIR, `${avatarBase(account.id)}-banner.${ext}`);
+  const temp = `${file}.${process.pid}.${crypto.randomBytes(5).toString('hex')}.tmp`;
+  try { fs.writeFileSync(temp, buf, { mode: 0o600, flag: 'wx' }); fs.renameSync(temp, file); }
+  finally { try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch {} }
+  account.bannerImage = `/avatars/${avatarBase(account.id)}-banner.${ext}?v=${Date.now()}`;
+  saveDb(db);
+  res.json({ success: true, user: publicAccount(account) });
+});
+
+// ---------- bot management (owner session required) ----------
+function ownedBot(data, ownerId, id) {
+  const bot = data.bots.find((b) => b.id === id && b.ownerId === ownerId);
+  return bot || null;
+}
+function validateBotAvatar(value) {
+  const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(value ?? ''));
+  if (!m) return null;
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length > 512 * 1024) return null;
+  const head = buf.subarray(0, 12);
+  const validSignature =
+    (m[1] === 'png' && head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG') ||
+    (m[1] === 'jpeg' && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) ||
+    (m[1] === 'webp' && head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP');
+  if (!validSignature || !isSafeImageBuffer(m[1], buf)) return null;
+  return { ext: m[1] === 'jpeg' ? 'jpg' : m[1], buf };
+}
+app.get('/api/account/bots', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const data = loadBots();
+  res.json({
+    success: true,
+    bots: data.bots.filter((b) => b.ownerId === ctx.account.id).map(publicBot),
+    limit: BOTS_PER_ACCOUNT,
+  });
+});
+app.post('/api/account/bots', profileUpdateRateLimit, (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const { db, account } = ctx;
+  const tag = String(req.body?.tag ?? '').trim().replace(/^@+/, '');
+  if (!BOT_TAG_RE.test(tag))
+    return res.status(400).json({ success: false, message: 'Tag must be 2–32 letters, numbers, dots, dashes or underscores.' });
+  const data = loadBots();
+  if (data.bots.filter((b) => b.ownerId === account.id).length >= BOTS_PER_ACCOUNT)
+    return res.status(400).json({ success: false, message: `You can have up to ${BOTS_PER_ACCOUNT} bots.` });
+  const lower = tag.toLowerCase();
+  if (data.bots.some((b) => b.tag.toLowerCase() === lower))
+    return res.status(409).json({ success: false, message: 'That bot tag is already taken.' });
+  if (db.accounts.some((a) => a.username.toLowerCase() === lower))
+    return res.status(409).json({ success: false, message: 'That tag is already used by an account.' });
+  const name = String(req.body?.name ?? '').trim().slice(0, 32) || tag;
+  const bot = {
+    id: `bot-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+    ownerId: account.id,
+    tag,
+    name,
+    avatar: null,
+    token: newBotToken(),
+    createdAt: Date.now(),
+  };
+  data.bots.push(bot);
+  saveBots(data);
+  res.json({ success: true, bot: publicBot(bot), limit: BOTS_PER_ACCOUNT });
+});
+app.patch('/api/account/bots/:id', profileUpdateRateLimit, (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const { db, account } = ctx;
+  const data = loadBots();
+  const bot = ownedBot(data, account.id, req.params.id);
+  if (!bot) return res.status(404).json({ success: false, message: 'Bot not found.' });
+  const b = req.body ?? {};
+  if (b.name !== undefined) {
+    const name = String(b.name).trim().slice(0, 32);
+    if (!name) return res.status(400).json({ success: false, message: 'Display name cannot be empty.' });
+    bot.name = name;
+  }
+  if (b.tag !== undefined) {
+    const tag = String(b.tag).trim().replace(/^@+/, '');
+    if (!BOT_TAG_RE.test(tag))
+      return res.status(400).json({ success: false, message: 'Tag must be 2–32 letters, numbers, dots, dashes or underscores.' });
+    const lower = tag.toLowerCase();
+    if (data.bots.some((x) => x.id !== bot.id && x.tag.toLowerCase() === lower))
+      return res.status(409).json({ success: false, message: 'That bot tag is already taken.' });
+    if (db.accounts.some((a) => a.username.toLowerCase() === lower))
+      return res.status(409).json({ success: false, message: 'That tag is already used by an account.' });
+    bot.tag = tag;
+  }
+  saveBots(data);
+  res.json({ success: true, bot: publicBot(bot) });
+});
+app.post('/api/account/bots/:id/token', profileUpdateRateLimit, (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const data = loadBots();
+  const bot = ownedBot(data, ctx.account.id, req.params.id);
+  if (!bot) return res.status(404).json({ success: false, message: 'Bot not found.' });
+  bot.token = newBotToken();
+  saveBots(data);
+  res.json({ success: true, bot: publicBot(bot) });
+});
+app.post('/api/account/bots/:id/avatar', avatarRateLimit, (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const data = loadBots();
+  const bot = ownedBot(data, ctx.account.id, req.params.id);
+  if (!bot) return res.status(404).json({ success: false, message: 'Bot not found.' });
+  const value = req.body?.data;
+  if (value === null || value === '') {
+    removeAvatarFiles(bot.id);
+    bot.avatar = null;
+  } else {
+    const avatar = validateBotAvatar(value);
+    if (!avatar) return res.status(400).json({ success: false, message: 'Send a PNG, JPEG or WebP image up to 512 KB.' });
+    removeAvatarFiles(bot.id);
+    const avatarFile = path.join(AVATAR_DIR, `${avatarBase(bot.id)}.${avatar.ext}`);
+    const avatarTemp = `${avatarFile}.${process.pid}.${crypto.randomBytes(5).toString('hex')}.tmp`;
+    try {
+      fs.writeFileSync(avatarTemp, avatar.buf, { mode: 0o600, flag: 'wx' });
+      fs.renameSync(avatarTemp, avatarFile);
+    } finally {
+      try { if (fs.existsSync(avatarTemp)) fs.unlinkSync(avatarTemp); } catch {}
+    }
+    bot.avatar = `/avatars/${avatarBase(bot.id)}.${avatar.ext}?v=${Date.now()}`;
+  }
+  saveBots(data);
+  res.json({ success: true, bot: publicBot(bot) });
+});
+app.delete('/api/account/bots/:id', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const data = loadBots();
+  const before = data.bots.length;
+  data.bots = data.bots.filter((b) => !(b.id === req.params.id && b.ownerId === ctx.account.id));
+  if (data.bots.length === before) return res.status(404).json({ success: false, message: 'Bot not found.' });
+  saveBots(data);
+  res.json({ success: true });
+});
+app.post('/api/account/bots/:id/signin', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const data = loadBots();
+  const bot = ownedBot(data, ctx.account.id, req.params.id);
+  if (!bot) return res.status(404).json({ success: false, message: 'Bot not found.' });
+  // Bots cannot open the website; they authenticate against the REST API only.
+  res.json({ success: true, token: bot.token, tag: bot.tag, name: bot.name });
 });
 
 app.post('/api/account/password', passwordChangeRateLimit, (req, res) => {
@@ -1850,7 +3606,7 @@ app.post('/api/account/delete', accountDeleteRateLimit, (req, res) => {
   for (const t of Object.keys(db.sessions)) if (sessionAccountId(db.sessions[t]) === account.id) delete db.sessions[t];
   delete db.states[account.id];
   saveDb(db);
-  removeAvatarFiles(account.id);
+  removeAvatarFiles(account.id); removeBannerFiles(account.id);
   const fr = readJson(FRIENDS_FILE, {});
   delete fr[account.id];
   for (const rel of Object.values(fr)) for (const k of ['friends', 'incoming', 'outgoing']) rel[k] = without(rel[k] ?? [], account.id);
@@ -1863,6 +3619,10 @@ app.post('/api/account/delete', accountDeleteRateLimit, (req, res) => {
   delete personalGroups[account.id];
   for (const [uid, groups] of Object.entries(personalGroups)) personalGroups[uid] = (Array.isArray(groups) ? groups : []).map(g => ({ ...g, members: (g.members || []).filter(id => id !== account.id) }));
   writeJson(GROUPS_FILE, personalGroups);
+  const botData = loadBots();
+  botData.bots = botData.bots.filter((b) => b.ownerId !== account.id);
+  saveBots(botData);
+  removeAccountFromServers(account.id);
   lastSeen.delete(account.id);
   res.json({ success: true });
 });
@@ -1875,6 +3635,32 @@ function sendWeb(res, name) {
   if (!file) return res.status(404).send('Not found');
   res.sendFile(file);
 }
+
+let desktopExeCache = { mtime: 0, size: 0, sha256: '' };
+app.get('/api/desktop/version.json', (_req, res) => {
+  const exe = path.join(__dirname, 'desktop', 'OpenChat.exe');
+  let sha256 = '', size = 0, version = '1.0.0';
+  try {
+    const st = fs.statSync(exe);
+    size = st.size;
+    if (desktopExeCache.mtime !== st.mtimeMs || desktopExeCache.size !== size) {
+      sha256 = crypto.createHash('sha256').update(fs.readFileSync(exe)).digest('hex');
+      desktopExeCache = { mtime: st.mtimeMs, size, sha256 };
+    } else sha256 = desktopExeCache.sha256;
+  } catch {}
+  try {
+    const v = JSON.parse(fs.readFileSync(path.join(__dirname, 'desktop', 'version.json'), 'utf8'));
+    if (v && v.version) version = String(v.version);
+  } catch {}
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, version, sha256, size, url: '/download/openchat.exe', releasedAt: new Date().toISOString() });
+});
+
+app.get('/download/openchat.exe', (_req, res) => {
+  const file = path.join(__dirname, 'desktop', 'OpenChat.exe');
+  if (!fs.existsSync(file)) return res.status(404).send('OpenChat.exe is not built on this server yet.');
+  res.download(file, 'OpenChat.exe');
+});
 
 app.get('/', (_req, res) => sendAppIndex(res));
 app.get('/index.html', (_req, res) => sendAppIndex(res));

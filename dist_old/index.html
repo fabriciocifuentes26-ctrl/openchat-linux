@@ -1926,9 +1926,8 @@ function resizeAvatar(file) {
       const m = Math.min(img.width, img.height);
       c.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, s, s);
       URL.revokeObjectURL(url);
-      let d = c.toDataURL('image/webp', 0.86);
-      if (!d.startsWith('data:image/webp')) d = c.toDataURL('image/jpeg', 0.88);
-      res(d);
+      // PNG so the native desktop client (GDI+, which has no WebP codec) can render it.
+      res(c.toDataURL('image/png'));
     };
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad image')); };
     img.src = url;
