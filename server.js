@@ -198,6 +198,31 @@ function seedDataFiles() {
     throw new Error('OPENCHAT_SEED_DATA is invalid; refusing to start with missing data.');
   }
 }
+function seedAvatarFiles() {
+  let encoded = String(process.env.OPENCHAT_SEED_AVATARS || '');
+  for (let i = 1; encoded && process.env[`OPENCHAT_SEED_AVATARS_${i}`]; i++) {
+    encoded += process.env[`OPENCHAT_SEED_AVATARS_${i}`];
+  }
+  if (!encoded.trim()) return;
+  try {
+    let buf = Buffer.from(encoded.trim(), 'base64');
+    if (buf[0] === 0x1f && buf[1] === 0x8b) buf = zlib.gunzipSync(buf);
+    const data = JSON.parse(buf.toString('utf8'));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('invalid seed');
+    fs.mkdirSync(AVATAR_DIR, { recursive: true });
+    let count = 0;
+    for (const [name, b64] of Object.entries(data)) {
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(name) || name.includes('..')) continue;
+      const file = path.join(AVATAR_DIR, name);
+      if (fs.existsSync(file)) continue;
+      fs.writeFileSync(file, Buffer.from(String(b64), 'base64'));
+      count++;
+    }
+    if (count) console.log(`   Seeded ${count} avatar files from environment.`);
+  } catch {
+    throw new Error('OPENCHAT_SEED_AVATARS is invalid; refusing to start with missing avatars.');
+  }
+}
 
 // ---------- tiny JSON "database" ----------
 function loadDb() {
@@ -3734,6 +3759,7 @@ app.use((err, req, res, _next) => {
 });
 
 seedDataFiles();
+seedAvatarFiles();
 
 app.listen(PORT, HOST, () => {
   console.log(`✅ OpenChat V2 serving on http://${HOST}:${PORT}`);
