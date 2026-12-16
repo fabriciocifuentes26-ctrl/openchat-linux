@@ -381,6 +381,46 @@ function validAttachment(value) {
   if (!fs.existsSync(path.join(ATTACHMENT_DIR, id))) return null;
   return { id, name: String(value.name || 'attachment').slice(0, 240), size: Math.max(0, Number(value.size) || 0), type: String(value.type || 'application/octet-stream').slice(0, 120), url: `/api/attachments/${id}?name=${encodeURIComponent(String(value.name || 'attachment').slice(0, 240))}&type=${encodeURIComponent(String(value.type || 'application/octet-stream').slice(0, 120))}` };
 }
+// Premade Giphy GIFs. The server only downloads these known, safe IDs, so the app needs no Giphy API key.
+const GIPHY_PREMADE = [
+  { id: '3o6ZtaO9BZHcOjmErm', label: 'Happy dog' },
+  { id: 'xT0xeJpnrWC4XWblEk', label: 'Mind blown' },
+  { id: '3o7aCTfyhYawdOXcFW', label: 'Typing' },
+  { id: '3o7TKSjRrfIPjeiVyM', label: 'Excited' },
+  { id: '26tPplGWjN0xLybiU', label: 'Bart reaction' },
+  { id: 'l0MYt5jPR6QX5pnqM', label: 'Office high five' },
+  { id: '3oriO0OEd9QIDdllqo', label: 'Cozy kitten' },
+  { id: 'JIX9t2j0ZTN9S', label: 'Cat on laptop' },
+  { id: '26BRuo6sLetdllPAQ', label: 'Peeking' },
+];
+const GIPHY_MAX_BYTES = 20 * 1024 * 1024;
+const giphySendRateLimit = signedInRateLimit('giphy-send', 30, 60 * 1000);
+app.get('/api/giphy/premade', (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  res.json({ success: true, gifs: GIPHY_PREMADE.map(g => ({
+    id: g.id, label: g.label, preview: `https://media.giphy.com/media/${g.id}/100w.gif`,
+  })) });
+});
+app.post('/api/giphy/send', giphySendRateLimit, express.json({ limit: '4kb' }), async (req, res) => {
+  const me = chatUser(req, res); if (!me) return;
+  const gif = GIPHY_PREMADE.find(g => g.id === String(req.body?.id || ''));
+  if (!gif) return res.status(400).json({ success: false, message: 'Unknown GIF.' });
+  try {
+    const response = await fetch(`https://media.giphy.com/media/${gif.id}/giphy.gif`, { signal: AbortSignal.timeout(20000) });
+    if (!response.ok) return res.status(502).json({ success: false, message: 'Giphy could not load that GIF.' });
+    const declared = Number(response.headers.get('content-length') || 0);
+    if (declared > GIPHY_MAX_BYTES) return res.status(413).json({ success: false, message: 'That GIF is too large.' });
+    const buf = Buffer.from(await response.arrayBuffer());
+    if (!buf.length || buf.length > GIPHY_MAX_BYTES) return res.status(413).json({ success: false, message: 'That GIF is too large.' });
+    if (!['GIF87a', 'GIF89a'].includes(buf.toString('ascii', 0, 6))) return res.status(502).json({ success: false, message: 'Giphy sent an invalid GIF.' });
+    const attId = crypto.randomBytes(24).toString('hex');
+    fs.writeFileSync(path.join(ATTACHMENT_DIR, attId), buf, { mode: 0o600, flag: 'wx' });
+    const name = `giphy-${gif.id}.gif`;
+    res.json({ success: true, attachment: { id: attId, name, size: buf.length, type: 'image/gif', url: `/api/attachments/${attId}?name=${encodeURIComponent(name)}&type=${encodeURIComponent('image/gif')}` } });
+  } catch {
+    res.status(502).json({ success: false, message: 'Giphy is not available right now.' });
+  }
+});
 // Stream attachment bytes directly to disk; never buffer multi-gigabyte uploads.
 app.post('/api/attachments', (req, res, next) => {
   const me = chatUser(req, res); if (!me) return;

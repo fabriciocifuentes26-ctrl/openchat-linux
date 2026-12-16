@@ -449,10 +449,15 @@ html[data-pref-glow="bright"] .rbtn.on{box-shadow:0 6px 24px rgba(var(--ar),.7)}
 .emoji-cell:hover{background:var(--panel3);transform:scale(1.12)}
 .gif-cell{width:64px;height:64px;font-size:36px}
 .gif-anim{animation:gifBob 1.1s ease-in-out infinite;display:inline-block}
+.giphy-grid{display:grid;grid-template-columns:repeat(auto-fill,92px);gap:8px;max-height:250px;overflow-y:auto}
+.giphy-cell{width:92px;height:92px;border-radius:12px;overflow:hidden;background:var(--panel2);border:2px solid var(--line);display:flex;align-items:center;justify-content:center;padding:0}
+.giphy-cell:hover{border-color:var(--accent)}
+.giphy-cell img{width:100%;height:100%;object-fit:cover;display:block}
+.giphy-note{padding:14px 2px;color:var(--muted);font-size:12.5px}
 @keyframes gifBob{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-6px) rotate(3deg)}}
 .fmt-bar{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .fmt-bar button{padding:7px 13px;border-radius:9px;background:var(--panel3);color:var(--text);border:0;font-weight:700;cursor:pointer}
-.fmt-bar button:hover{background:var(--accent);color:#fff}
+.fmt-bar button:hover,.fmt-bar button.on{background:var(--accent);color:#fff}
 .mtx.emoji-only{font-size:52px;line-height:1.15}
 .mtx .quote{display:block;border-left:3px solid var(--accent);padding-left:10px;color:var(--muted)}
 .mtx .spoiler{background:#1e1f22;color:transparent;border-radius:5px;padding:0 5px;cursor:pointer;transition:color .15s}
@@ -2332,12 +2337,33 @@ function toggleEmojiPanel(kind) {
     pop.querySelectorAll('[data-emp-cat]').forEach(b => b.onclick = () => { pop.dataset.cat = b.dataset.empCat; toggleEmojiPanel('emoji'); });
     const sb = $('#empStudioBtn', pop); if (sb) sb.onclick = () => { closeEmojiPop(); openEmojiStudio(); };
   } else if (kind === 'gif') {
-    pop.innerHTML = `<div class="fmt-bar" style="margin-bottom:8px"><span style="font-weight:800;padding:7px 2px">GIF stickers</span><span style="flex:1"></span><span class="mut" style="font-size:12px;padding:7px 2px">Click to send instantly</span></div>
-      <div class="emoji-grid">${GIF_STICKERS.map(e => `<button class="emoji-cell gif-cell" data-gif="${e}"><span class="gif-anim">${e}</span></button>`).join('')}</div>`;
-    pop.querySelectorAll('[data-gif]').forEach(b => b.onclick = () => {
-      const inp = $('#inp'); closeEmojiPop();
-      if (inp) { inp.value = b.dataset.gif; sendMsg(); }
+    const tab = pop.dataset.gifTab === 'giphy' ? 'giphy' : 'stickers';
+    pop.innerHTML = `<div class="fmt-bar" style="margin-bottom:8px"><button data-gif-tab="stickers" class="${tab === 'stickers' ? 'on' : ''}">GIF stickers</button><button data-gif-tab="giphy" class="${tab === 'giphy' ? 'on' : ''}">Giphy GIFs</button><span style="flex:1"></span><span class="mut" style="font-size:12px;padding:7px 2px">Click to send instantly</span></div>
+      <div id="gifTabBody"></div>`;
+    pop.querySelectorAll('[data-gif-tab]').forEach(b => b.onclick = () => {
+      pop.dataset.gifTab = b.dataset.gifTab; pop.hidden = true; toggleEmojiPanel('gif');
     });
+    const body = $('#gifTabBody', pop);
+    if (tab === 'stickers') {
+      body.innerHTML = `<div class="emoji-grid">${GIF_STICKERS.map(e => `<button class="emoji-cell gif-cell" data-gif="${e}"><span class="gif-anim">${e}</span></button>`).join('')}</div>`;
+      body.querySelectorAll('[data-gif]').forEach(b => b.onclick = () => {
+        const inp = $('#inp'); closeEmojiPop();
+        if (inp) { inp.value = b.dataset.gif; sendMsg(); }
+      });
+    } else {
+      body.innerHTML = '<div class="giphy-note">Loading Giphy GIFs…</div>';
+      api('/api/giphy/premade').then(j => {
+        if (pop.dataset.kind !== 'gif' || pop.dataset.gifTab !== 'giphy' || !$('#gifTabBody', pop)) return;
+        if (!j.success || !Array.isArray(j.gifs) || !j.gifs.length) { body.innerHTML = '<div class="giphy-note">Giphy GIFs are not available right now.</div>'; return; }
+        body.innerHTML = `<div class="giphy-grid">${j.gifs.map(g => `<button class="giphy-cell" data-giphy="${esc(g.id)}" title="${esc(g.label || 'Giphy GIF')}"><img src="${esc(g.preview)}" alt="${esc(g.label || 'Giphy GIF')}" loading="lazy"></button>`).join('')}</div>`;
+        body.querySelectorAll('[data-giphy]').forEach(b => b.onclick = async () => {
+          if (b.disabled) return; b.disabled = true;
+          await sendGiphyGif(b.dataset.giphy);
+        });
+      }).catch(() => {
+        if (pop.dataset.kind === 'gif' && pop.dataset.gifTab === 'giphy') body.innerHTML = '<div class="giphy-note">Giphy GIFs are not available right now.</div>';
+      });
+    }
   } else {
     pop.innerHTML = `<div class="fmt-bar" style="margin-bottom:0"><span style="font-weight:800;padding:7px 2px">Aa · Format</span>
       <button data-fmt="bold"><b>B</b> Bold</button><button data-fmt="italic"><i>I</i> Italic</button><button data-fmt="strike"><s>S</s> Strike</button><button data-fmt="code">&lt;/&gt; Code</button><button data-fmt="quote">❝ Quote</button></div>
@@ -2346,6 +2372,17 @@ function toggleEmojiPanel(kind) {
   }
   pop.hidden = false;
   $('#inp')?.focus();
+}
+async function sendGiphyGif(id) {
+  closeEmojiPop();
+  const targetKey = chatKey();
+  const j = await api('/api/giphy/send', { method: 'POST', body: { id } });
+  if (!j.success || !j.attachment) { toast(j.message || 'Could not load that GIF.'); return; }
+  if (targetKey !== chatKey()) { toast('The chat changed before the GIF loaded.'); return; }
+  S.pendingAttachment = j.attachment;
+  S.pendingAttachmentScope = targetKey;
+  const inp = $('#inp'); if (inp) inp.value = '';
+  await sendMsg();
 }
 function applyFormat(kind) {
   const inp = $('#inp'); if (!inp) return;
