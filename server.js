@@ -171,6 +171,7 @@ const SEED_DATA_FILES = new Set([
   'server-config.json', 'user-groups.json', 'secrets.json', 'friends.json',
   'dm.json', 'dm-requests.json', 'notifications.json', 'saved-messages.json',
   'message-reports.json', 'bots.json', 'user-servers.json',
+  'bug-hunters.json', 'bug-hunter-requests.json', 'bug-reports.json',
   'push-subscriptions.json', 'push-vapid.json',
 ]);
 function seedDataFiles() {
@@ -292,6 +293,7 @@ function publicAccount(a) {
     hasPassword: !!a.passwordHash,
     isOwner: isOpenChatOwner(a),
     isAdmin: a.isAdmin === true && !isOpenChatOwner(a),
+    bugHunter: bugHunterLevel(a.id),
     avatarEmojis: Array.isArray(a.avatarEmojis) ? a.avatarEmojis.slice(0, 3) : [],
     adminSince: a.adminSince || null,
     warnCount: warnCountOf(a),
@@ -607,6 +609,7 @@ app.get('/api/attachments/:id', (req, res) => {
 app.use('/api/account/avatar', express.json({ limit: '700kb' }));
 app.use('/api/account/banner', express.json({ limit: '1600kb' }));
 app.use('/api/server/config', express.json({ limit: '700kb' }));
+app.use('/api/bughunter/reports', express.json({ limit: '13mb' }));
 app.use(express.json({ limit: '32kb', strict: true }));
 app.use('/api', (req, res, next) => {
   if (/^\/auth\/(login|register|google|logout)$/.test(req.path) || /^\/appeals(?:\/|$)/.test(req.path)) return next();
@@ -1377,6 +1380,7 @@ function cardOf(a) {
     banner: a.banner || null, bannerImage: bannerImageOf(a), displayName: a.displayName || '', bio: a.bio || '', customStatus: a.customStatus || '',
     createdAt: a.createdAt, status, online: status !== 'offline', isOwner: isOpenChatOwner(a),
     isAdmin: a.isAdmin === true && !isOpenChatOwner(a), adminSince: a.adminSince || null,
+    bugHunter: bugHunterLevel(a.id),
     avatarEmojis: Array.isArray(a.avatarEmojis) ? a.avatarEmojis.slice(0, 3) : [],
     warnCount: warnCountOf(a), warnLevel: warnLevelOf(a), mutedUntil: muteUntilOf(a), lockedUntil: Number(a.accountLockedUntil || 0),
   };
@@ -1519,6 +1523,338 @@ function accountLocked(account) {
   const until = Number(account?.accountLockedUntil || 0);
   return until > Date.now() ? until : 0;
 }
+
+// ---------- Bug Hunter applications, badges and reports ----------
+// Anyone can apply in Settings → Bug Hunter. The owner gets an OpenChat
+// notification and accepts or rejects the request in the owner panel. Accepted
+// hunters report bugs in the Bug Hunter panel. Three accepted reports turn the
+// badge yellow; an accepted severe report turns it red.
+const BUG_HUNTERS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'bug-hunters.json');
+const BUG_HUNTER_REQUESTS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'bug-hunter-requests.json');
+const BUG_REPORTS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'bug-reports.json');
+const BUG_IMAGES_DIR = path.join(path.dirname(ACCOUNTS_FILE), 'bug-report-images');
+fs.mkdirSync(BUG_IMAGES_DIR, { recursive: true });
+const BUG_HUNTER_LEVELS = ['green', 'yellow', 'red'];
+const BUG_HUNTER_LABELS = { green: 'Bug Hunter', yellow: '3 bugs accepted', red: 'Severe bug found' };
+const BUG_HUNTER_REASON_MAX = 500;
+const BUG_REPORT_TITLE_MAX = 120;
+const BUG_REPORT_DETAILS_MAX = 4000;
+const BUG_REPORT_MAX_IMAGES = 3;
+const BUG_REPORT_IMAGE_MAX_BYTES = 3 * 1024 * 1024;
+const bugHunterApplyRateLimit = signedInRateLimit('bughunter-apply', 5, 60 * 60 * 1000);
+const bugReportRateLimit = signedInRateLimit('bug-report', 10, 60 * 60 * 1000);
+let bugHuntersCache = null;
+function loadBugHunters() {
+  if (!bugHuntersCache) {
+    const data = readJson(BUG_HUNTERS_FILE, {});
+    const out = {};
+    if (data && typeof data === 'object' && !Array.isArray(data)) {
+      for (const [id, value] of Object.entries(data)) {
+        const level = typeof value === 'string' ? value : value?.level;
+        if (!BUG_HUNTER_LEVELS.includes(level)) continue;
+        out[id] = {
+          level,
+          addedAt: Number(value?.addedAt) || Date.now(),
+          updatedAt: Number(value?.updatedAt) || Number(value?.addedAt) || Date.now(),
+        };
+      }
+    }
+    bugHuntersCache = out;
+  }
+  return structuredClone(bugHuntersCache);
+}
+function saveBugHunters(data) {
+  bugHuntersCache = structuredClone(data);
+  writeJson(BUG_HUNTERS_FILE, data);
+}
+function bugHunterLevel(accountId) {
+  if (!accountId) return null;
+  const hunters = loadBugHunters();
+  return hunters[accountId]?.level || null;
+}
+function loadBugHunterRequests() {
+  const data = readJson(BUG_HUNTER_REQUESTS_FILE, []);
+  return Array.isArray(data) ? data.filter(r => r && typeof r === 'object' && typeof r.id === 'string') : [];
+}
+function saveBugHunterRequests(list) {
+  writeJson(BUG_HUNTER_REQUESTS_FILE, list.slice(-2000));
+}
+function loadBugReports() {
+  const data = readJson(BUG_REPORTS_FILE, []);
+  return Array.isArray(data) ? data.filter(r => r && typeof r === 'object' && typeof r.id === 'string') : [];
+}
+function saveBugReports(list) {
+  writeJson(BUG_REPORTS_FILE, list.slice(-2000));
+}
+function bugHunterStats(accountId) {
+  const reports = loadBugReports().filter(r => r.reporterId === accountId);
+  const accepted = reports.filter(r => r.status === 'accepted');
+  return { acceptedCount: accepted.length, severeCount: accepted.filter(r => r.severe === true).length, totalCount: reports.length };
+}
+function publicBugReport(r) {
+  const images = Array.isArray(r.images) ? r.images : [];
+  return {
+    id: r.id,
+    reporterId: r.reporterId,
+    reporter: r.reporter || r.reporterUsername || '',
+    title: r.title || '',
+    details: r.details || '',
+    status: ['open', 'accepted', 'rejected'].includes(r.status) ? r.status : 'open',
+    severe: r.severe === true,
+    createdAt: r.createdAt || null,
+    decidedAt: r.decidedAt || null,
+    imageCount: images.length,
+    images: images.map((img, i) => ({
+      index: i,
+      type: img.type || 'image/png',
+      name: img.name || `screenshot-${i + 1}`,
+      url: `/api/bughunter/reports/${encodeURIComponent(r.id)}/images/${i}`,
+    })),
+  };
+}
+function decodeBugImage(value) {
+  const m = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(value ?? ''));
+  if (!m) return null;
+  const buf = Buffer.from(m[2], 'base64');
+  if (!buf.length || buf.length > BUG_REPORT_IMAGE_MAX_BYTES) return null;
+  const head = buf.subarray(0, 12);
+  const format = m[1];
+  const validSignature =
+    (format === 'png' && head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG') ||
+    (format === 'jpeg' && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) ||
+    (format === 'webp' && head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP') ||
+    (format === 'gif' && ['GIF87a', 'GIF89a'].includes(head.toString('latin1', 0, 6)));
+  if (!validSignature || !isSafeImageBuffer(format, buf)) return null;
+  return { format, buf };
+}
+function bugHunterPublicRequest(r) {
+  return {
+    id: r.id, accountId: r.accountId, username: r.username, tag: r.username,
+    reason: r.reason || '', status: r.status, createdAt: r.createdAt,
+    created_at: Math.floor(Number(r.createdAt || 0) / 1000),
+    decidedAt: r.decidedAt || null, decidedBy: r.decidedBy || null,
+  };
+}
+function notifyOwnerBugHunter(db, payload) {
+  const owner = db.accounts.find(a => isOpenChatOwner(a));
+  if (owner) addNotification(owner.id, payload);
+}
+app.get('/api/bughunter/status', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const me = ctx.account;
+  const hunters = loadBugHunters();
+  const hunter = hunters[me.id] || null;
+  const requests = loadBugHunterRequests().filter(r => r.accountId === me.id).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  const latest = requests[0] || null;
+  const stats = bugHunterStats(me.id);
+  res.json({
+    success: true,
+    status: hunter ? 'hunter' : (latest?.status || 'none'),
+    isHunter: !!hunter,
+    level: hunter?.level || null,
+    label: hunter ? (BUG_HUNTER_LABELS[hunter.level] || 'Bug Hunter') : null,
+    stats,
+    request: latest ? bugHunterPublicRequest(latest) : null,
+  });
+});
+app.post('/api/bughunter/apply', bugHunterApplyRateLimit, (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const me = ctx.account;
+  const reason = String(req.body?.reason ?? '').trim();
+  if (reason.length > BUG_HUNTER_REASON_MAX) return res.status(400).json({ success: false, message: `Keep your reason under ${BUG_HUNTER_REASON_MAX} characters.` });
+  if (loadBugHunters()[me.id]) return res.status(400).json({ success: false, message: 'You are already a Bug Hunter.' });
+  const requests = loadBugHunterRequests();
+  if (requests.some(r => r.accountId === me.id && r.status === 'pending'))
+    return res.status(409).json({ success: false, message: 'Your application is already waiting for the owner.' });
+  const request = {
+    id: `bhr-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
+    accountId: me.id, username: me.username, reason,
+    status: 'pending', createdAt: Date.now(), decidedAt: null, decidedBy: null,
+  };
+  requests.push(request);
+  saveBugHunterRequests(requests);
+  notifyOwnerBugHunter(ctx.db, {
+    type: 'bughunter_apply', category: 'activity', important: true,
+    title: `Bug Hunter application from @${me.username}`,
+    body: reason ? `"${reason.slice(0, 150)}" — Open the owner panel to accept or reject.` : 'Open the owner panel to accept or reject.',
+    actor: notificationActor(me),
+    target: { view: 'admin', tab: 'bughunter' },
+  });
+  res.json({ success: true, status: 'pending', message: 'Your Bug Hunter application was sent to the owner.', request: bugHunterPublicRequest(request) });
+});
+app.get('/api/bughunter/reports/mine', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!loadBugHunters()[ctx.account.id]) return res.status(403).json({ success: false, message: 'Only Bug Hunters can use this.' });
+  const reports = loadBugReports().filter(r => r.reporterId === ctx.account.id)
+    .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)).slice(0, 100).map(publicBugReport);
+  res.json({ success: true, reports });
+});
+app.post('/api/bughunter/reports', bugReportRateLimit, (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const me = ctx.account;
+  if (!loadBugHunters()[me.id]) return res.status(403).json({ success: false, message: 'Only Bug Hunters can use this.' });
+  const title = String(req.body?.title ?? '').trim();
+  const details = String(req.body?.details ?? '').trim();
+  if (!title || !details) return res.status(400).json({ success: false, message: 'Write a title and describe the bug.' });
+  if (title.length > BUG_REPORT_TITLE_MAX) return res.status(400).json({ success: false, message: `Title must be ${BUG_REPORT_TITLE_MAX} characters or less.` });
+  if (details.length > BUG_REPORT_DETAILS_MAX) return res.status(400).json({ success: false, message: `Details must be ${BUG_REPORT_DETAILS_MAX} characters or less.` });
+  const rawImages = Array.isArray(req.body?.images) ? req.body.images : [];
+  if (rawImages.length > BUG_REPORT_MAX_IMAGES) return res.status(400).json({ success: false, message: `You can attach up to ${BUG_REPORT_MAX_IMAGES} images.` });
+  const decoded = [];
+  for (const raw of rawImages) {
+    const image = decodeBugImage(raw);
+    if (!image) return res.status(400).json({ success: false, message: 'Images must be PNG, JPEG, WebP or GIF, max 3 MB each, and safe dimensions.' });
+    decoded.push(image);
+  }
+  const id = `bug-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`;
+  const images = [];
+  try {
+    for (let i = 0; i < decoded.length; i++) {
+      const { format, buf } = decoded[i];
+      const ext = format === 'jpeg' ? 'jpg' : format;
+      const file = `${id}-${i}.${ext}`;
+      fs.writeFileSync(path.join(BUG_IMAGES_DIR, file), buf, { mode: 0o600, flag: 'wx' });
+      images.push({ file, type: `image/${format}`, name: `screenshot-${i + 1}.${ext}`, size: buf.length });
+    }
+  } catch {
+    for (const img of images) { try { fs.unlinkSync(path.join(BUG_IMAGES_DIR, img.file)); } catch {} }
+    return res.status(500).json({ success: false, message: 'Could not save the bug report images.' });
+  }
+  const report = {
+    id, reporterId: me.id, reporter: me.username, title, details,
+    status: 'open', severe: false, createdAt: Date.now(), decidedAt: null, decidedBy: null, images,
+  };
+  const reports = loadBugReports();
+  reports.push(report);
+  saveBugReports(reports);
+  notifyOwnerBugHunter(ctx.db, {
+    type: 'bug_report', category: 'activity', important: true,
+    title: `New bug report from @${me.username}`,
+    body: `${title} — Open the owner panel to accept or reject.`,
+    actor: notificationActor(me),
+    target: { view: 'admin', tab: 'bughunter' },
+  });
+  res.json({ success: true, report: publicBugReport(report) });
+});
+app.get('/api/bughunter/reports/:id/images/:index', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const report = loadBugReports().find(r => r.id === req.params.id);
+  if (!report) return res.status(404).json({ success: false, message: 'Report not found.' });
+  if (!isOpenChatOwner(ctx.account) && report.reporterId !== ctx.account.id) return res.status(404).json({ success: false, message: 'Image not found.' });
+  const index = Number(req.params.index);
+  const images = Array.isArray(report.images) ? report.images : [];
+  if (!Number.isInteger(index) || index < 0 || index >= images.length) return res.status(404).json({ success: false, message: 'Image not found.' });
+  const file = path.join(BUG_IMAGES_DIR, path.basename(String(images[index].file || '')));
+  try {
+    const buf = fs.readFileSync(file);
+    res.setHeader('Content-Type', images[index].type || 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(buf);
+  } catch { res.status(404).json({ success: false, message: 'Image not found.' }); }
+});
+app.get('/api/admin/bughunter', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can review Bug Hunter requests.' });
+  const requests = loadBugHunterRequests().filter(r => r.status === 'pending')
+    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0)).map(bugHunterPublicRequest);
+  const reports = loadBugReports().sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)).slice(0, 150).map(publicBugReport);
+  const hunters = Object.entries(loadBugHunters()).map(([accountId, hunter]) => {
+    const account = ctx.db.accounts.find(a => a.id === accountId);
+    const stats = bugHunterStats(accountId);
+    return {
+      accountId, username: account?.username || 'Unknown', level: hunter.level,
+      label: BUG_HUNTER_LABELS[hunter.level] || 'Bug Hunter',
+      acceptedCount: stats.acceptedCount, severeCount: stats.severeCount, addedAt: hunter.addedAt,
+    };
+  }).sort((a, b) => a.username.localeCompare(b.username));
+  res.json({ success: true, requests, reports, hunters });
+});
+app.get('/api/admin/bughunter-requests', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can review Bug Hunter requests.' });
+  const requests = loadBugHunterRequests().filter(r => r.status === 'pending')
+    .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0)).map(bugHunterPublicRequest);
+  res.json({ success: true, requests });
+});
+app.post('/api/admin/bughunter-requests/:id/:decision', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can review Bug Hunter requests.' });
+  const decision = String(req.params.decision || '');
+  if (!['approve', 'reject'].includes(decision)) return res.status(404).json({ success: false, message: 'Unknown action.' });
+  const requests = loadBugHunterRequests();
+  const request = requests.find(r => r.id === req.params.id && r.status === 'pending');
+  if (!request) return res.status(404).json({ success: false, message: 'No such pending request.' });
+  request.status = decision === 'approve' ? 'approved' : 'rejected';
+  request.decidedAt = Date.now();
+  request.decidedBy = ctx.account.username;
+  if (decision === 'approve') {
+    const hunters = loadBugHunters();
+    if (!hunters[request.accountId]) {
+      hunters[request.accountId] = { level: 'green', addedAt: Date.now(), updatedAt: Date.now() };
+      saveBugHunters(hunters);
+    }
+    addNotification(request.accountId, {
+      type: 'bughunter_decision', category: 'activity', important: true,
+      title: 'You are now a Bug Hunter!',
+      body: 'Your application was accepted. Open Settings → Bug Hunter or the bug button to report bugs.',
+      actor: notificationActor(ctx.account),
+      target: { view: 'settings', tab: 'bughunter' },
+    });
+  } else {
+    addNotification(request.accountId, {
+      type: 'bughunter_decision', category: 'activity', important: true,
+      title: 'Bug Hunter application rejected',
+      body: 'Your application was not accepted this time. You can apply again later.',
+      actor: notificationActor(ctx.account),
+      target: { view: 'settings', tab: 'bughunter' },
+    });
+  }
+  saveBugHunterRequests(requests);
+  res.json({ success: true, ok: true, decision });
+});
+app.post('/api/admin/bugreports/:id/decide', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  if (!isOpenChatOwner(ctx.account)) return res.status(403).json({ success: false, message: 'Only the owner can review bug reports.' });
+  const action = String(req.body?.action || '');
+  if (!['accept', 'reject', 'reopen'].includes(action)) return res.status(400).json({ success: false, message: 'Unknown action.' });
+  const reports = loadBugReports();
+  const report = reports.find(r => r.id === req.params.id);
+  if (!report) return res.status(404).json({ success: false, message: 'Bug report not found.' });
+  const status = action === 'accept' ? 'accepted' : action === 'reject' ? 'rejected' : 'open';
+  const severe = status === 'accepted' && req.body?.severe === true;
+  report.status = status;
+  report.severe = severe;
+  report.decidedAt = status === 'open' ? null : Date.now();
+  report.decidedBy = ctx.account.username;
+  saveBugReports(reports);
+  let levelChanged = false;
+  if (status === 'accepted') {
+    const hunters = loadBugHunters();
+    const hunter = hunters[report.reporterId];
+    if (hunter) {
+      const stats = bugHunterStats(report.reporterId);
+      const computed = stats.severeCount > 0 ? 'red' : (stats.acceptedCount >= 3 ? 'yellow' : 'green');
+      if (BUG_HUNTER_LEVELS.indexOf(computed) > BUG_HUNTER_LEVELS.indexOf(hunter.level)) {
+        hunter.level = computed;
+        hunter.updatedAt = Date.now();
+        hunters[report.reporterId] = hunter;
+        saveBugHunters(hunters);
+        levelChanged = true;
+      }
+    }
+  }
+  if (status !== 'open') {
+    addNotification(report.reporterId, {
+      type: 'bug_report_decision', category: 'activity', important: true,
+      title: status === 'accepted' ? 'Bug report accepted' : 'Bug report rejected',
+      body: `${report.title}${status === 'accepted' && severe ? ' — marked as severe. Your badge is now red!' : status === 'accepted' && levelChanged ? ' — your Bug Hunter badge moved up.' : ''}`,
+      actor: notificationActor(ctx.account),
+      target: { view: 'settings', tab: 'bughunter' },
+    });
+  }
+  res.json({ success: true, report: publicBugReport(report), level_changed: levelChanged });
+});
 
 // ---------- admin applications, roles & warnings ----------
 // Roles: owner (provisioned account) > admin > user. Signups are free — anyone
