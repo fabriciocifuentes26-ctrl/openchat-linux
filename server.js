@@ -164,32 +164,48 @@ function sendAppIndex(res) {
   res.type('html').send(renderIndex(nonce));
 }
 
-// ---------- tiny JSON "database" ----------
-function parseSeedAccounts() {
-  const value = String(process.env.OPENCHAT_SEED_ACCOUNTS || '').trim();
-  if (!value) return null;
+// ---------- initial data seed for hosts without a disk ----------
+const SEED_DATA_FILES = new Set([
+  'accounts.json', 'accounts_archive.json', 'saved_udid_banned_users.json',
+  'test-done.json', 'verification-challenges.json', 'chat.json',
+  'server-config.json', 'user-groups.json', 'secrets.json', 'friends.json',
+  'dm.json', 'dm-requests.json', 'notifications.json', 'saved-messages.json',
+  'message-reports.json', 'bots.json', 'user-servers.json',
+  'push-subscriptions.json', 'push-vapid.json',
+]);
+function seedDataFiles() {
+  let encoded = String(process.env.OPENCHAT_SEED_DATA || '');
+  for (let i = 1; encoded && process.env[`OPENCHAT_SEED_DATA_${i}`]; i++) {
+    encoded += process.env[`OPENCHAT_SEED_DATA_${i}`];
+  }
+  if (!encoded.trim()) return;
   try {
-    let buf = Buffer.from(value, 'base64');
+    let buf = Buffer.from(encoded.trim(), 'base64');
     if (buf[0] === 0x1f && buf[1] === 0x8b) buf = zlib.gunzipSync(buf);
-    const parsed = JSON.parse(buf.toString('utf8'));
-    const accounts = Array.isArray(parsed) ? parsed : parsed?.accounts;
-    if (!Array.isArray(accounts)) throw new Error('missing accounts array');
-    return { accounts, sessions: {}, states: {} };
+    const data = JSON.parse(buf.toString('utf8'));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('invalid seed');
+    const dir = path.dirname(ACCOUNTS_FILE);
+    let count = 0;
+    for (const [name, value] of Object.entries(data)) {
+      if (!SEED_DATA_FILES.has(name)) continue;
+      const file = path.join(dir, name);
+      if (fs.existsSync(file)) continue;
+      writeJson(file, value);
+      count++;
+    }
+    if (count) console.log(`   Seeded ${count} data files from environment.`);
   } catch {
-    throw new Error('OPENCHAT_SEED_ACCOUNTS is invalid; refusing to start with an empty account database.');
+    throw new Error('OPENCHAT_SEED_DATA is invalid; refusing to start with missing data.');
   }
 }
+
+// ---------- tiny JSON "database" ----------
 function loadDb() {
   let raw;
   try { raw = fs.readFileSync(ACCOUNTS_FILE, 'utf8'); }
   catch (err) {
-    if (err.code !== 'ENOENT') throw err;
-    const seed = parseSeedAccounts();
-    if (seed) {
-      writeJson(ACCOUNTS_FILE, seed);
-      return seed;
-    }
-    return { accounts: [], sessions: {}, states: {} };
+    if (err.code === 'ENOENT') return { accounts: [], sessions: {}, states: {} };
+    throw err;
   }
   const db = JSON.parse(raw);
   if (!db || typeof db !== 'object' || Array.isArray(db) ||
@@ -199,13 +215,6 @@ function loadDb() {
     throw new Error('accounts.json has an invalid structure; refusing to reset account data.');
   }
   const normalized = { accounts: db.accounts ?? [], sessions: db.sessions ?? {}, states: db.states ?? {} };
-  if (normalized.accounts.length === 0) {
-    const seed = parseSeedAccounts();
-    if (seed) {
-      writeJson(ACCOUNTS_FILE, seed);
-      return seed;
-    }
-  }
   // Revoke sessions from older versions because their bearer tokens were
   // stored in plaintext in accounts.json. Users sign in once after upgrading.
   let revokedLegacySessions = false;
@@ -3723,6 +3732,8 @@ app.use((err, req, res, _next) => {
   if (res.headersSent) return _next(err);
   res.status(status).json({ success: false, message: status === 413 ? 'Request is too large.' : status === 400 ? 'Invalid request body.' : 'The server could not complete the request.' });
 });
+
+seedDataFiles();
 
 app.listen(PORT, HOST, () => {
   console.log(`✅ OpenChat V2 serving on http://${HOST}:${PORT}`);
