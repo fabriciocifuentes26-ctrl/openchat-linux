@@ -198,8 +198,9 @@ html.lp-scroll .lp{overflow-x:hidden;overflow-y:visible}
 .auth-seg button.on{color:#fff;font-weight:700;cursor:default}
 .auth-seg button:not(.on):hover{text-decoration:underline}
 .seg[hidden]{display:none!important}
-.disc-terms{color:#b5bac1;font-size:12px;line-height:1.45;margin:4px 0 14px}
-.disc-terms a{color:#00a8fc;text-decoration:none}
+.disc-check{display:flex;align-items:flex-start;gap:8px;color:#b5bac1;font-size:12px;line-height:1.45;margin:4px 0 14px;cursor:pointer}.disc-check[hidden]{display:none}
+.disc-check input{margin:2px 0 0;accent-color:#5865f2;flex:none}
+.disc-check a{color:#00a8fc;text-decoration:none}.disc-check a:hover{text-decoration:underline}
 /* ---- guided tour ---- */
 .tour-veil{position:fixed;inset:0;z-index:200;background:rgba(5,5,20,.45)}
 .tour-target{position:relative;z-index:201;outline:3px solid #5865f2!important;outline-offset:3px;border-radius:10px}
@@ -1823,7 +1824,7 @@ function landingPage() {
         <div><h5>Product</h5><a href="/download/openchat.exe">Download</a><a href="#lp-features">Features</a><a href="#lp-discover">Discover</a><a href="#lp-bots">Bots</a></div>
         <div><h5>Community</h5><a href="#lp-discover">Servers</a><a href="#lp-discover">People</a><a href="#lp-discover">Group DMs</a><a href="#lp-safety">Safety</a></div>
         <div><h5>Resources</h5><a href="#lp-safety">Moderation</a><a href="#lp-bots">Bot secrets</a><a href="#lp-download">Desktop app</a><a href="#lp-features">Tour</a></div>
-        <div><h5>Company</h5><a href="#">About</a><a href="#">Blog</a><a href="#">Careers</a><a href="#">Contact the owner</a></div>
+        <div><h5>Company</h5><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="#lp-support">Contact the owner</a></div>
       </div>
       <div class="lp-copy"><span>© 2026 OpenChat. Made with friends.</span><span>Sign up free · No approval needed to join · Admins by application</span></div>
     </footer>
@@ -1891,8 +1892,8 @@ function authScreen(mode = 'login') {
         </div>
         <div class="note" id="aforgotNote"></div>
       </div>
-      <div class="disc-field" id="fDob" ${mode === 'register' ? '' : 'hidden'}><label>Date of Birth</label><div class="disc-dob"><select id="dobM"><option value="">Month</option>${['January','February','March','April','May','June','July','August','September','October','November','December'].map((m, i) => `<option value="${i + 1}">${m}</option>`).join('')}</select><select id="dobD"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select><select id="dobY"><option value="">Year</option>${Array.from({ length: 110 }, (_, i) => `<option value="${2026 - i}">${2026 - i}</option>`).join('')}</select></div></div>
-      <p class="disc-terms" id="discTerms" ${mode === 'register' ? '' : 'hidden'}>By clicking “Create Account,” you agree to OpenChat’s <a href="#lp-support">Terms of Service</a> and have read the <a href="#lp-safety">Privacy Policy</a>.</p>
+      <div class="disc-field" id="fDob" ${mode === 'register' ? '' : 'hidden'}><label>Date of Birth <span class="req">*</span></label><div class="disc-dob"><select id="dobM"><option value="">Month</option>${['January','February','March','April','May','June','July','August','September','October','November','December'].map((m, i) => `<option value="${i + 1}">${m}</option>`).join('')}</select><select id="dobD"><option value="">Day</option>${Array.from({ length: 31 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('')}</select><select id="dobY"><option value="">Year</option>${Array.from({ length: 110 }, (_, i) => `<option value="${2026 - i}">${2026 - i}</option>`).join('')}</select></div></div>
+      <label class="disc-check" id="discTerms" ${mode === 'register' ? '' : 'hidden'}><input type="checkbox" id="agreeTerms"><span>I am at least 13 years old and I agree to OpenChat’s <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>
       <button class="disc-btn" id="ago">${mode === 'login' ? 'Log In' : 'Create Account'}</button>
       <div class="note" id="aerr"></div>
       <div class="disc-small" id="discSwitch">${mode === 'login' ? 'Need an account? <button class="disc-link" data-m="register" type="button" style="margin:0">Register</button>' : 'Already have an account? <button class="disc-link" data-m="login" type="button" style="margin:0">Log in</button>'}</div>
@@ -1915,8 +1916,23 @@ function authScreen(mode = 'login') {
     const enteredUsername = $('#au').value.trim();
     const username = mode === 'login' ? enteredUsername.replace(/^@/, '') : enteredUsername;
     const password = $('#ap').value, email = $('#ae').value.trim();
+    if (mode === 'register') {
+      const showErr = msg => { const e = $('#aerr'); e.className = 'note err'; e.textContent = msg; nudge($('.acard')); };
+      const y = Number($('#dobY')?.value || 0), m = Number($('#dobM')?.value || 0), d = Number($('#dobD')?.value || 0);
+      if (!y || !m || !d) return showErr('Enter your date of birth. You must be at least 13 years old to use OpenChat.');
+      const birth = new Date(Date.UTC(y, m - 1, d));
+      if (birth.getUTCFullYear() !== y || birth.getUTCMonth() !== m - 1 || birth.getUTCDate() !== d) return showErr('Enter a valid date of birth.');
+      const now = new Date();
+      let age = now.getUTCFullYear() - y;
+      const monthDiff = now.getUTCMonth() - (m - 1);
+      if (monthDiff < 0 || (monthDiff === 0 && now.getUTCDate() < d)) age--;
+      if (age < 13) return showErr('You must be at least 13 years old to use OpenChat.');
+      if (!$('#agreeTerms')?.checked) return showErr('You must confirm that you are at least 13 years old and accept the Terms of Service and Privacy Policy.');
+    }
     const dm = [$('#dobY')?.value, $('#dobM')?.value, $('#dobD')?.value].filter(Boolean).join('-');
-    const j = await api('/api/auth/' + (mode === 'login' ? 'login' : 'register'), { method: 'POST', body: { username, password, email, displayName: mode === 'register' ? ($('#adn')?.value.trim() || '') : '', dob: mode === 'register' ? dm : '' } });
+    const body = { username, password, email, displayName: mode === 'register' ? ($('#adn')?.value.trim() || '') : '', dob: mode === 'register' ? dm : '' };
+    if (mode === 'register') body.acceptTerms = $('#agreeTerms')?.checked === true;
+    const j = await api('/api/auth/' + (mode === 'login' ? 'login' : 'register'), { method: 'POST', body });
     if (!j.success) { if (j.banned) return; $('#aerr').className = 'note err'; $('#aerr').textContent = j.message || 'Something went wrong.'; nudge($('.acard')); return; }
     if (j.pendingApproval) { $('#aerr').className = 'note ok'; $('#aerr').textContent = j.message || 'Application sent! Waiting for owner approval.'; return; }
     if (j.token && j.user) {

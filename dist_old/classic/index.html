@@ -18,6 +18,7 @@ button,input{font:inherit;color:inherit}
 .btn{width:100%;height:44px;margin-top:20px;border:0;border-radius:3px;background:var(--brand);color:#fff;font-weight:500;cursor:pointer}
 .btn:hover{background:var(--brand2)}.btn:disabled{opacity:.5;cursor:default}
 .alt{margin-top:8px;font-size:14px;color:var(--mute)}.alt a{color:#00a8fc;cursor:pointer}.alt a:hover{text-decoration:underline}
+.legal-check{display:flex;gap:8px;align-items:flex-start;margin-top:14px;font-size:12px;color:var(--mute);line-height:1.45;cursor:pointer}.legal-check input{width:auto;height:auto;margin-top:2px;accent-color:var(--brand)}.legal-check a,.legal a{color:#00a8fc}.legal{margin-top:14px;text-align:center;font-size:12px;color:var(--mute)}
 .app{display:flex;height:100vh;height:100dvh;width:100%}
 .rail{width:72px;background:var(--rail);padding:12px 0;display:flex;flex-direction:column;align-items:center;gap:8px;flex-shrink:0}
 .srv{width:48px;height:48px;border-radius:50%;background:var(--brand);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;position:relative;cursor:pointer;transition:border-radius .15s}
@@ -99,14 +100,17 @@ function auth(mode='login',err=''){
   <input id="u" autocomplete="username" autofocus>
   <label class="${err?'err':''}">Password <i>*</i></label>
   <input id="p" type="password" autocomplete="${login?'current-password':'new-password'}">
-  ${login?'':'<label>Confirm password <i>*</i></label><input id="p2" type="password" autocomplete="new-password">'}
+  ${login?'':'<label>Confirm password <i>*</i></label><input id="p2" type="password" autocomplete="new-password"><label class="legal-check"><input type="checkbox" id="ag"><span>I am at least 13 years old and I agree to the <a href="/terms" target="_blank" rel="noopener">Terms of Service</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.</span></label>'}
   <button class="btn" id="go">${login?'Log In':'Continue'}</button>
-  <div class="alt">${login?'Need an account? <a id="sw">Register</a>':'<a id="sw">Already have an account?</a>'}</div></form></div>`;
+  <div class="alt">${login?'Need an account? <a id="sw">Register</a>':'<a id="sw">Already have an account?</a>'}</div>
+  <div class="legal"><a href="/terms" target="_blank" rel="noopener">Terms of Service</a> · <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a></div></form></div>`;
   $('#sw').onclick=()=>auth(login?'register':'login');
   $('#f').onsubmit=async e=>{e.preventDefault();const u=$('#u').value.trim(),p=$('#p').value;
     if(!login&&p!==$('#p2').value)return auth(mode,'Passwords do not match.');
+    if(!login&&!$('#ag')?.checked)return auth(mode,'You must be at least 13 years old and accept the Terms of Service and Privacy Policy.');
     $('#go').disabled=true;
-    const {ok,d}=await api('/api/auth/'+(login?'login':'register'),{method:'POST',body:JSON.stringify({username:u,password:p})});
+    const body=login?{username:u,password:p}:{username:u,password:p,acceptTerms:true,age13:true};
+    const {ok,d}=await api('/api/auth/'+(login?'login':'register'),{method:'POST',body:JSON.stringify(body)});
     if(!ok||!d?.success)return auth(mode,d?.message||'Something went wrong. Try again.');
     token=d.token;localStorage.setItem('openchat_token',token);me=d.user;start()};
 }

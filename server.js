@@ -655,6 +655,19 @@ app.get('/api/music/stream', musicRateLimit, (req, res) => {
     });
 });
 
+const TERMS_VERSION = '2026-12-16';
+function ageFromDob(dobRaw) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(String(dobRaw || '').trim());
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const dob = new Date(Date.UTC(y, mo - 1, d));
+  if (dob.getUTCFullYear() !== y || dob.getUTCMonth() !== mo - 1 || dob.getUTCDate() !== d) return null;
+  const now = new Date();
+  let age = now.getUTCFullYear() - y;
+  const md = now.getUTCMonth() - (mo - 1);
+  if (md < 0 || (md === 0 && now.getUTCDate() < d)) age--;
+  return age;
+}
 app.post('/api/auth/register', registerRateLimit, async (req, res) => {
   if (process.env.ALLOW_PUBLIC_REGISTRATION === 'false') return res.status(403).json({ success: false, message: 'Public registration is disabled.' });
   const { username, password } = req.body ?? {};
@@ -670,6 +683,16 @@ app.post('/api/auth/register', registerRateLimit, async (req, res) => {
     return res.status(403).json({ success: false, message: 'MrTristin is reserved for the provisioned OpenChat owner account.' });
   if (typeof password !== 'string' || password.length < 12 || password.length > 128)
     return res.status(400).json({ success: false, message: 'Password must be 12–128 characters.' });
+  if (req.body?.acceptTerms !== true)
+    return res.status(400).json({ success: false, message: 'You must accept the Terms of Service and Privacy Policy to create an account.' });
+  const dobRaw = String(req.body?.dob || '').trim();
+  if (!dobRaw && req.body?.age13 !== true)
+    return res.status(400).json({ success: false, message: 'You must confirm that you are at least 13 years old to create an account.' });
+  if (dobRaw) {
+    const age = ageFromDob(dobRaw);
+    if (age === null) return res.status(400).json({ success: false, message: 'Enter a valid date of birth.' });
+    if (age < 13) return res.status(403).json({ success: false, message: 'You must be at least 13 years old to use OpenChat.' });
+  }
 
   const archived = loadArchive();
   const archivedNameMatch = archived.accounts.find(a => String(a.username || '').toLowerCase() === clean.toLowerCase());
@@ -699,6 +722,9 @@ app.post('/api/auth/register', registerRateLimit, async (req, res) => {
     emailVerified: false,
     displayName: String(req.body?.displayName || '').trim().slice(0, 32),
     dob: String(req.body?.dob || '').trim().slice(0, 20) || null,
+    termsAcceptedAt: Date.now(),
+    termsVersion: TERMS_VERSION,
+    age13Confirmed: true,
     createdAt: Date.now(),
     approved: true,
     isAdmin: false,
@@ -3731,6 +3757,10 @@ app.get(['/classic', '/classic/'], (_req, res) => {
   if (fs.existsSync(built)) return res.sendFile(built);
   res.sendFile(path.join(__dirname, 'public', 'classic', 'index.html'));
 });
+
+// Legal pages linked from sign-up and the site footer.
+app.get('/terms', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'terms.html')));
+app.get('/privacy', (_req, res) => res.sendFile(path.join(__dirname, 'public', 'privacy.html')));
 
 // Standalone pages that ship next to the app.
 app.get('/admin.html', (_req, res) => sendWeb(res, 'admin.html'));
