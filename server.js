@@ -6,10 +6,15 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { execFile, spawn } from 'child_process';
 import zlib from 'zlib';
+import {
+  mongoConfigured, mongoReady, initMongoSync, restoreDataFiles,
+  scheduleDataFileSync, uploadMissingDataFiles, flushMongoSync, closeMongoSync,
+} from './mongo-sync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
 const HOST = process.env.HOST || (process.env.RENDER ? '0.0.0.0' : '127.0.0.1');
+const asyncHandler = (fn) => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 if (!Number.isInteger(PORT) || PORT < 1 || PORT > 65535) throw new Error('PORT must be an integer between 1 and 65535.');
 const ACCOUNTS_FILE = process.env.ACCOUNTS_FILE || path.join(__dirname, 'accounts.json');
 const GOOGLE_CLIENT_ID =
@@ -1305,7 +1310,7 @@ function loadChat() {
   }
   return chat;
 }
-function saveChat(c) { writeJson(CHAT_FILE, c); }
+function saveChat(c) { return writeJson(CHAT_FILE, c); }
 const SERVER_CONFIG_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'server-config.json');
 const DEFAULT_SERVER_CONFIG = { name: 'OpenChat', description: 'Friends and servers, simply.', welcomeMessage: 'Welcome to the OpenChat community.', icon: null };
 function loadServerConfig() {
@@ -2378,7 +2383,7 @@ app.get('/api/chat/messages', (req, res) => {
   const page = filtered.slice(-100);
   res.json({ success: true, messages: withAuthorAvatars(page), hasMore: filtered.length > page.length });
 });
-app.post('/api/chat/messages', channelMessageRateLimit, (req, res) => {
+app.post('/api/chat/messages', channelMessageRateLimit, asyncHandler(async (req, res) => {
   const ctx = actorUser(req, res); if (!ctx) return;
   const a = ctx.account;
   const restriction = activeChatRestriction(a, 'channel', String(req.body?.channel ?? '').includes(':')); if (restriction) return res.status(restriction.status).json(restriction);
@@ -2399,12 +2404,13 @@ app.post('/api/chat/messages', channelMessageRateLimit, (req, res) => {
     replyTo: replyTarget ? { id: replyTarget.id, username: replyTarget.author?.username || 'Unknown', content: String(replyTarget.content || '').slice(0, 180) } : null,
     attachment, reactions: {}, pinned: false, editedAt: null, seenBy: seenByAuthor(ctx) });
   if (list.length > 500) list.splice(0, list.length - 500);
-  saveChat(chat);
+  const savedChat = saveChat(chat);
   notifyChannelMessage(a, channel, content, access);
   ownerLog('MSG', `[${logField(access.serverName || (loadServerConfig().name + ' (main)'))}] #${logField(access.channelName)} <- ${whoLabel(ctx.author, a)}`);
+  await savedChat;
   res.json({ success: true });
-});
-app.patch('/api/chat/messages/:id', (req, res) => {
+}));
+app.patch('/api/chat/messages/:id', asyncHandler(async (req, res) => {
   const ctx = actorUser(req, res); if (!ctx) return;
   const a = ctx.account, selfId = ctx.author.id;
   const channel = String(req.query.channel ?? '');
@@ -2432,10 +2438,10 @@ app.patch('/api/chat/messages/:id', (req, res) => {
     message.reactions[b.reaction] = users.includes(selfId) ? users.filter((id) => id !== selfId) : [...users, selfId];
     if (!message.reactions[b.reaction].length) delete message.reactions[b.reaction];
   }
-  saveChat(chat);
+  await saveChat(chat);
   res.json({ success: true, message });
-});
-app.delete('/api/chat/messages/:id', (req, res) => {
+}));
+app.delete('/api/chat/messages/:id', asyncHandler(async (req, res) => {
   const ctx = actorUser(req, res); if (!ctx) return;
   const chat = loadChat();
   if (!channelAccess(ctx.account, String(req.query.channel ?? ''), chat)) return res.status(404).json({ success: false, message: 'Not found.' });
@@ -2443,9 +2449,9 @@ app.delete('/api/chat/messages/:id', (req, res) => {
   const i = list.findIndex((m) => m.id === req.params.id && m.author.id === ctx.author.id);
   if (i < 0) return res.status(404).json({ success: false, message: 'Not found.' });
   list.splice(i, 1);
-  saveChat(chat);
+  await saveChat(chat);
   res.json({ success: true });
-});
+}));
 app.get('/api/chat/members', (req, res) => {
   const ctx = actorUser(req, res); if (!ctx) return;
   let accounts = loadDb().accounts.filter(isApprovedAccount);
@@ -2475,16 +2481,18 @@ function readJson(file, fallback) {
   return JSON.parse(raw);
 }
 function writeJson(file, value) {
+  const raw = JSON.stringify(value, null, 2);
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
   const temp = path.join(dir, `.${path.basename(file)}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`);
   try {
-    fs.writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600, flag: 'wx' });
+    fs.writeFileSync(temp, raw, { mode: 0o600, flag: 'wx' });
     fs.renameSync(temp, file);
     try { fs.chmodSync(file, 0o600); } catch {}
   } finally {
     try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch {}
   }
+  return scheduleDataFileSync(file, raw);
 }
 
 // ---------- join announcements ----------
@@ -3677,7 +3685,7 @@ function loadDmReq() {
     accepted: Array.isArray(d?.accepted) ? d.accepted : [],
   };
 }
-function saveDmReq(d) { writeJson(DMREQ_FILE, d); }
+function saveDmReq(d) { return writeJson(DMREQ_FILE, d); }
 function dmAccepted(a, b) { return areFriends(a, b) || loadDmReq().accepted.includes(dmKey(a, b)); }
 function dmReqUserView(r, db) {
   const from = db.accounts.find(a => a.id === r.fromId);
@@ -3750,7 +3758,7 @@ app.get('/api/dm/messages', (req, res) => {
   const pageDm = filteredDm.slice(-100);
   res.json({ success: true, messages: withAuthorAvatars(pageDm), hasMore: filteredDm.length > pageDm.length });
 });
-app.post('/api/dm/messages', dmMessageRateLimit, (req, res) => {
+app.post('/api/dm/messages', dmMessageRateLimit, asyncHandler(async (req, res) => {
   const ctx = actorUser(req, res); if (!ctx) return;
   const me = ctx.account;
   const restriction = activeChatRestriction(me, 'dm'); if (restriction) return res.status(restriction.status).json(restriction);
@@ -3770,7 +3778,7 @@ app.post('/api/dm/messages', dmMessageRateLimit, (req, res) => {
       pend = { fromId: ctx.author.id, accountId: me.id, toId: to, content, attachment, author: ctx.author, ts: Date.now() };
       store.pending.push(pend);
     } else { pend.content = content; pend.attachment = attachment; pend.ts = Date.now(); }
-    saveDmReq(store);
+    const savedDmRequest = saveDmReq(store);
     addNotification(to, {
       type: 'dm_request', category: 'activity', important: true,
       title: `DM request from ${ctx.author.username}`,
@@ -3778,6 +3786,7 @@ app.post('/api/dm/messages', dmMessageRateLimit, (req, res) => {
       actor: { id: ctx.author.id, username: ctx.author.username, avatar: avatarOf(ctx.author) || avatarOf(me), avatarOutline: ctx.author.avatarOutline || me.avatarOutline || 'none', isBot: !!ctx.author.isBot },
       target: { view: 'friends' },
     });
+    await savedDmRequest;
     return res.json({ success: true, dmRequestSent: true, message: 'DM request sent — they need to accept it before you can DM.' });
   }
   const dms = readJson(DM_FILE, {});
@@ -3789,7 +3798,7 @@ app.post('/api/dm/messages', dmMessageRateLimit, (req, res) => {
     replyTo: replyTarget ? { id: replyTarget.id, username: replyTarget.author?.username || 'Unknown', content: String(replyTarget.content || '').slice(0, 180) } : null,
     attachment, reactions: {}, pinned: false, editedAt: null, seenBy: seenByAuthor(ctx) });
   if (list.length > 500) list.splice(0, list.length - 500);
-  writeJson(DM_FILE, dms);
+  const savedDms = writeJson(DM_FILE, dms);
   ownerLog('DM', `direct message <- ${whoLabel(ctx.author, me)}`);
   const recipient = loadDb().accounts.find(account => account.id === to);
   const mentioned = userIsMentioned(recipient, content);
@@ -3799,9 +3808,10 @@ app.post('/api/dm/messages', dmMessageRateLimit, (req, res) => {
     title: mentioned ? `${senderName} mentioned you` : `Message from ${senderName}`,
     body: content, actor: { id: ctx.author.id, username: senderName, avatar: avatarOf(ctx.author) || avatarOf(me), avatarOutline: ctx.author.avatarOutline || me.avatarOutline || 'none', isBot: !!ctx.bot }, target: { view: 'dm', dm: me.id }
   });
+  await savedDms;
   res.json({ success: true });
-});
-app.patch('/api/dm/messages/:id', (req, res) => {
+}));
+app.patch('/api/dm/messages/:id', asyncHandler(async (req, res) => {
   const ctx = actorUser(req, res); if (!ctx) return;
   const me = ctx.account, selfId = ctx.author.id;
   const other = String(req.query.with ?? '');
@@ -3828,10 +3838,10 @@ app.patch('/api/dm/messages/:id', (req, res) => {
     message.reactions[b.reaction] = users.includes(selfId) ? users.filter((id) => id !== selfId) : [...users, selfId];
     if (!message.reactions[b.reaction].length) delete message.reactions[b.reaction];
   }
-  dms[dmKey(me.id, other)] = list; writeJson(DM_FILE, dms);
+  dms[dmKey(me.id, other)] = list; await writeJson(DM_FILE, dms);
   res.json({ success: true, message });
-});
-app.delete('/api/dm/messages/:id', (req, res) => {
+}));
+app.delete('/api/dm/messages/:id', asyncHandler(async (req, res) => {
   const ctx = actorUser(req, res); if (!ctx) return;
   const me = ctx.account;
   const other = String(req.query.with ?? '');
@@ -3840,9 +3850,9 @@ app.delete('/api/dm/messages/:id', (req, res) => {
   const i = list.findIndex((m) => m.id === req.params.id && m.author.id === ctx.author.id);
   if (i < 0) return res.status(404).json({ success: false, message: 'Not found.' });
   list.splice(i, 1);
-  writeJson(DM_FILE, dms);
+  await writeJson(DM_FILE, dms);
   res.json({ success: true });
-});
+}));
 
 // ---------- account settings (profile, avatar, password, sessions) ----------
 function authed(req, res) {
@@ -4279,8 +4289,28 @@ app.use((err, req, res, _next) => {
   res.status(status).json({ success: false, message: status === 413 ? 'Request is too large.' : status === 400 ? 'Invalid request body.' : 'The server could not complete the request.' });
 });
 
+if (mongoConfigured()) {
+  try {
+    const syncDataFiles = [...SEED_DATA_FILES, 'attachments-meta.json'];
+    if (await initMongoSync(path.dirname(ACCOUNTS_FILE), syncDataFiles)) {
+      const restored = await restoreDataFiles();
+      console.log(`   Restored ${restored} data file(s) from MongoDB.`);
+    }
+  } catch (err) {
+    console.error(`   MongoDB unavailable; using local files only: ${err.message}`);
+  }
+}
 seedDataFiles();
 seedAvatarFiles();
+if (mongoReady()) {
+  try {
+    await flushMongoSync();
+    const uploaded = await uploadMissingDataFiles();
+    if (uploaded) console.log(`   Uploaded ${uploaded} data file(s) to MongoDB.`);
+  } catch (err) {
+    console.error(`   MongoDB initial sync failed: ${err.message}`);
+  }
+}
 
 app.listen(PORT, HOST, () => {
   console.log(`✅ OpenChat V2 serving on http://${HOST}:${PORT}`);
@@ -4288,3 +4318,15 @@ app.listen(PORT, HOST, () => {
   if (!process.env.OPENCHAT_GMAIL_APP_PASSWORD) console.warn('   Email verification is not configured; sign-in and registration will wait for OPENCHAT_GMAIL_APP_PASSWORD.');
   if (!process.env.OPENCHAT_OWNER_ID) console.warn('   SECURITY: using the repository provisioned owner ID; set OPENCHAT_OWNER_ID to override it on another install.');
 });
+
+if (mongoConfigured()) {
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    try { await closeMongoSync(); } catch {}
+    process.exit(0);
+  };
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+}

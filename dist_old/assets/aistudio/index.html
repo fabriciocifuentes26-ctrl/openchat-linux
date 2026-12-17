@@ -359,7 +359,7 @@ html[data-pref-glow="bright"] .rbtn.on{box-shadow:0 6px 24px rgba(var(--ar),.7)}
 .msg-more{width:30px;height:30px;border-radius:10px;background:var(--panel3);border:1px solid var(--line);display:flex;align-items:center;justify-content:center;color:var(--muted);box-shadow:0 5px 16px rgba(0,0,0,.22)}
 .msg-more:hover{background:#30374a;color:var(--text)}
 .msg-more svg{width:17px;height:17px}
-.msg-menu{position:absolute;right:8px;top:20px;z-index:30;width:min(260px,calc(100vw - 46px));max-height:min(460px,calc(100dvh - 40px));overflow:auto;padding:6px;border-radius:14px;background:var(--panel2);border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 55px rgba(0,0,0,.55);animation:contextIn .14s ease;transform-origin:top right}
+.msg-menu{position:absolute;right:8px;top:20px;z-index:30;width:min(260px,calc(100vw - 46px));max-height:min(460px,calc(100dvh - 40px));overflow:auto;overscroll-behavior:contain;padding:6px;border-radius:14px;background:var(--panel2);border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 55px rgba(0,0,0,.55);animation:contextIn .14s ease;transform-origin:top right}
 .msg-menu[hidden]{display:none}
 .msg-menu-head{padding:7px 9px 8px;color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.09em;text-transform:uppercase}
 .msg-menu button{display:flex;align-items:center;gap:9px;width:100%;padding:8px 9px;border-radius:9px;text-align:left;font-size:12px;color:var(--text)}
@@ -5504,7 +5504,7 @@ document.addEventListener('dblclick', e => {
   setTimeout(() => row.classList.remove('just-liked'), 600);
   messageApi('PATCH', id, { reaction: '❤️' }).then(j => { if (j.success) loadMessages(true); });
 });
-document.addEventListener('scroll', e => { if (!e.target.closest?.('.ctx')) closeContextMenu(); closeMessageMenus(); }, true);
+document.addEventListener('scroll', e => { if (!e.target.closest?.('.ctx')) closeContextMenu(); if (!e.target.closest?.('.msg-menu')) closeMessageMenus(); }, true);
 window.addEventListener('resize', closeContextMenu);
 window.addEventListener('resize', closeMessageMenus);
 window.addEventListener('resize', closeNotificationPanel);
