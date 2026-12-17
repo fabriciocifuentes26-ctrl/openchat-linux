@@ -44,6 +44,17 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .rbtn{position:relative;width:48px;height:48px;border-radius:18px;background:var(--panel2);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:18px;color:var(--muted);transition:.18s}
 .rbtn.admin{background:#f5faff;color:#1673d1;border:2px solid #55aaff;font-size:17px;box-shadow:0 0 0 2px rgba(73,165,255,.14)}
 .owner-badge{display:inline-flex;align-items:center;vertical-align:middle;margin-left:5px;padding:2px 6px;border-radius:6px;background:#1685e8;color:#fff;font-size:9px;line-height:1.25;font-weight:850;letter-spacing:.03em;white-space:nowrap}
+.owner-badge.bot{background:linear-gradient(135deg,#7c5cff,#4f8cff)}
+.bot-create{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}
+.bot-create label{margin:0}
+.bot-list{display:grid;gap:10px}
+.bot-row{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
+.bot-row .bot-info{min-width:0;flex:1}
+.bot-row .bot-tag{display:block;color:var(--muted);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bot-row .bot-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:9px}
+.bot-token{display:block;margin-top:8px;padding:7px 9px;border-radius:9px;background:var(--bg);border:1px solid var(--line);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.bot-note{font-size:12px;color:var(--muted);margin:8px 0 0}
+@media(max-width:640px){.bot-create{grid-template-columns:1fr}}
 .admin-modal{width:min(760px,calc(100vw - 24px));max-height:88vh;overflow:auto}.admin-list{display:grid;gap:7px;margin:10px 0 18px}.admin-row{display:flex;align-items:center;gap:10px;padding:9px 11px;border:1px solid var(--line);border-radius:11px;background:var(--panel2)}.admin-row span.copy{min-width:0;flex:1;overflow-wrap:anywhere}.admin-row small{display:block;color:var(--muted)}.admin-section{margin-top:18px}.admin-section h3{margin:0 0 8px}.admin-tools{display:flex;gap:7px;margin:8px 0}.admin-tabs{display:flex;gap:7px;overflow:auto;margin:14px 0 4px;padding-bottom:5px}.admin-tab{flex:none;padding:9px 13px;border-radius:10px;background:var(--panel2);color:var(--muted);border:1px solid var(--line);font-size:12px;font-weight:750}.admin-tab.on{background:rgba(var(--ar),.18);color:var(--text);border-color:var(--accent)}
 .ban-screen{position:fixed;inset:0;z-index:10000;width:100vw;height:100vh;height:100dvh;overflow:auto;display:flex;flex-direction:column;padding:clamp(20px,5vw,58px);background:radial-gradient(900px 560px at 5% -10%,rgba(var(--ar),.24),transparent 65%),radial-gradient(850px 520px at 100% 110%,rgba(var(--br),.2),transparent 64%),var(--bg);color:var(--text)}
 .ban-topbar{display:flex;align-items:center;gap:12px;width:min(1120px,100%);margin:0 auto}.ban-brand{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:800;letter-spacing:-.02em}.ban-brand .logo{width:38px;height:38px;margin:0;display:grid;place-items:center;border-radius:13px;background:var(--grad);color:white;font-weight:900}.ban-top-note{margin-left:auto;color:var(--muted);font-size:12px}
@@ -191,6 +202,8 @@ html[data-pref-glow="bright"] .rbtn.on{box-shadow:0 6px 24px rgba(var(--ar),.7)}
 .msg-reaction.mine{border-color:rgba(var(--ar),.65);background:rgba(var(--ar),.15);color:var(--text)}
 .msg-pinned{display:inline-flex;align-items:center;gap:4px;margin:0 0 4px;color:#f5b84b;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.06em}
 .msg-edited{color:var(--muted);font-size:10px;margin-left:4px}
+.msg-tick{color:var(--muted);font-size:11px;font-weight:800;letter-spacing:-2px;margin-left:2px;cursor:default}
+.msg-tick.seen{color:#ff4d4d}
 .msg.unread-marked{border-top:2px solid var(--accent2);border-radius:0}
 .msg-unread-label{color:var(--accent2);font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;padding:8px 13px 4px}
 .reply-draft{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:13px;background:rgba(var(--ar),.10);border:1px solid rgba(var(--ar),.28);min-width:0}
@@ -489,6 +502,8 @@ button:active:not(.sw-c){transform:scale(.975)}
 .pc-cover-label{position:absolute;right:16px;top:14px;color:rgba(255,255,255,.72);font-size:10px;font-weight:800;letter-spacing:.14em;text-transform:uppercase}
 .pc-av{padding:0 20px;margin-top:-48px;position:relative;z-index:1;display:flex;align-items:flex-end;justify-content:space-between}
 .pc-av .av{border:6px solid var(--panel);box-sizing:content-box;box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.pc-av .av.avatar-outline{border:6px solid transparent;background:linear-gradient(var(--panel),var(--panel)) padding-box,var(--avatar-ring-bg) border-box}
+.pc-av .av.avatar-outline.dashed{border:6px dashed #fff;background:transparent}
 .pc-relationship{margin:0 0 8px;padding:5px 9px;border-radius:999px;background:var(--panel3);border:1px solid var(--line);font-size:10px;font-weight:800;letter-spacing:.04em;color:var(--muted);text-transform:uppercase}
 .pc-body{padding:8px 20px 20px}
 .pc-name-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
@@ -790,6 +805,7 @@ const S = {
   groups: [], groupsSig: '',
   sig: '', frSig: '', memSig: '', chSig: '', timer: null, tick: 0,
   msgKey: null, msgIds: null, set: null, replyTo: null, savedMessageKeys: new Set(), unreadMessageId: null,
+  bots: [], botsLoaded: false, botsLoading: false,
   notifications: [], notifSeen: null, notifFilter: 'all', notifSettings: false,
   mentionContext: null, mentionTab: 'users', mentionIndex: 0, domainContext: null, domainIndex: 0
 };
@@ -890,6 +906,7 @@ document.addEventListener('error', event => {
   image.closest('.av')?.classList.remove('has-pfp');
 }, true);
 const ownerBadge = u => u?.isOwner ? '<span class="owner-badge">Owner</span>' : '';
+const botBadge = u => u?.isBot ? '<span class="owner-badge bot">BOT</span>' : '';
 function fmt(ts) {
   const d = new Date(ts), n = new Date();
   const style = prefs.timestampStyle || '12h';
@@ -1094,6 +1111,11 @@ async function start() {
   setView('friends');
   clearInterval(S.timer);
   S.timer = setInterval(poll, 2500);
+  // Fast member refresh: check every 0.1s for new members and re-render only
+  // when the list actually changes (loadMembers dedupes by signature and
+  // renders without the entrance animation).
+  clearInterval(S.memberTimer);
+  S.memberTimer = setInterval(() => { if (S.token && S.me && $('#app') && S.view === 'server') loadMembers(); }, 100);
   showDesktopPermissionPrompt();
   if (S.me?.appealSuccessPending) {
     S.me.appealSuccessPending = false;
@@ -1131,7 +1153,7 @@ function setView(view, opts = {}) {
   if (previousKey && previousKey !== chatKey()) { S.replyTo = null; S.unreadMessageId = null; }
   renderReplyDraft();
   layout(); renderRail(); renderSide(true); renderMain(); renderMembers(true);
-  swap($('#main'));
+  swap($('#main')); syncUrl();
 }
 
 function notificationBell() {
@@ -1451,14 +1473,16 @@ function renderMessages(list, force, key) {
   for (const m of list) {
     const first = !prev || prev.author.id !== m.author.id || m.ts - prev.ts > 5 * 60 * 1000;
     const mine = m.author.id === S.me.id;
+    const seenByOthers = Array.isArray(m.seenBy) && m.seenBy.some(id => id !== m.author.id);
+    const tick = mine ? `<span class="msg-tick ${seenByOthers ? 'seen' : ''}" title="${seenByOthers ? 'Seen' : 'Sent'}">${seenByOthers ? '✓✓' : '✓'}</span>` : '';
     const u = { ...m.author, ...(userById(m.author.id) || {}), ...(mine ? S.me : {}) };
     const isNew = animate && !S.msgIds.has(m.id);
     if (m.id === unreadId) html += `<div class="msg-unread-label">Unread from here</div>`;
     const reply = m.replyTo ? `<button class="msg-reply-ref" data-msg-jump="${esc(m.replyTo.id)}"><b>${esc(m.replyTo.username || 'Reply')}</b><span>${esc(m.replyTo.content || 'View replied message')}</span></button>` : '';
     const pinned = m.pinned ? `<div class="msg-pinned">📌 Pinned message</div>` : '';
     const attachment = m.attachment ? (m.attachment.type?.startsWith('image/') ? `<a class="msg-attachment" href="${esc(m.attachment.url)}" target="_blank" rel="noopener"><img src="${esc(m.attachment.url)}" alt="${esc(m.attachment.name)}" loading="lazy"></a>` : m.attachment.type?.startsWith('video/') ? `<video class="msg-attachment" src="${esc(m.attachment.url)}" controls preload="metadata"></video>` : m.attachment.type?.startsWith('audio/') ? `<audio class="msg-attachment" src="${esc(m.attachment.url)}" controls></audio>` : `<div class="msg-attachment"><a href="${esc(m.attachment.url)}" download="${esc(m.attachment.name)}">⬇ ${esc(m.attachment.name)} · ${formatBytes(m.attachment.size)}</a></div>`) : '';
-    html += `<div class="msg ${first ? 'first' : ''} ${isNew ? 'new' : ''} ${m.id === unreadId ? 'unread-marked' : ''}" id="msg-${esc(m.id)}" data-message-id="${esc(m.id)}">${first ? `<span class="ava" data-act="profile" data-id="${esc(u.id)}">${av(u)}</span>` : `<span class="gut">${new Date(m.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '')}</span>`}
-      <div class="mb">${first ? `<div class="mhd"><b data-act="profile" data-id="${esc(u.id)}">${esc(u.username)}${ownerBadge(u)}</b><time>${fmt(m.ts)}</time>${m.editedAt ? '<span class="msg-edited">edited</span>' : ''}</div>` : ''}${pinned}${reply}<div class="mtx">${linkify(m.content)}</div>${attachment}${reactionHtml(m)}</div>
+    html += `<div class="msg ${first ? 'first' : ''} ${isNew ? 'new' : ''} ${m.id === unreadId ? 'unread-marked' : ''}" id="msg-${esc(m.id)}" data-message-id="${esc(m.id)}">${first ? `<span class="ava" data-act="profile" data-id="${esc(u.id)}">${av(u)}</span>` : `<span class="gut">${new Date(m.ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M$/i, '')}${tick}</span>`}
+      <div class="mb">${first ? `<div class="mhd"><b data-act="profile" data-id="${esc(u.id)}">${esc(u.username)}${ownerBadge(u)}${botBadge(u)}</b><time>${fmt(m.ts)}</time>${tick}${m.editedAt ? '<span class="msg-edited">edited</span>' : ''}</div>` : ''}${pinned}${reply}<div class="mtx">${linkify(m.content)}</div>${attachment}${reactionHtml(m)}</div>
       ${messageMenuHtml(m, mine)}</div>`;
     prev = m;
   }
@@ -1688,9 +1712,13 @@ async function loadChannels() {
   if ($('#side') && S.view === 'server') renderSide();
 }
 async function loadMembers() {
-  const j = await api('/api/chat/members'); if (!j.success) return;
-  const sig = JSON.stringify(j.members); if (sig === S.memSig) return;
-  S.memSig = sig; S.members = j.members; renderMembers();
+  if (S._memLoading) return;
+  S._memLoading = true;
+  try {
+    const j = await api('/api/chat/members'); if (!j.success) return;
+    const sig = JSON.stringify(j.members); if (sig === S.memSig) return;
+    S.memSig = sig; S.members = j.members; renderMembers();
+  } finally { S._memLoading = false; }
 }
 async function loadFriends(force) {
   const j = await api('/api/friends'); if (!j.success) return;
@@ -2025,7 +2053,8 @@ function profileCard(u, btns = '', relationship = '') {
   const status = stOf(u), tag = `${u.username || 'user'}#${u.discriminator || '0000'}`;
   const note = store.get('oc_note_' + u.id) || '';
   const member = (S.members || []).some(m => m.id === u.id);
-  const ageDays = u.createdAt ? Math.max(0, Math.floor((Date.now() - u.createdAt * 1000) / 86400000)) : null;
+  const createdMs = Number(u.createdAt) ? (Number(u.createdAt) < 1e12 ? Number(u.createdAt) * 1000 : Number(u.createdAt)) : null;
+  const ageDays = createdMs == null ? null : Math.max(0, Math.floor((Date.now() - createdMs) / 86400000));
   const ageText = ageDays == null ? 'Unknown' : ageDays < 45 ? `${ageDays} day${ageDays === 1 ? '' : 's'}` : ageDays < 730 ? `${Math.max(1, Math.round(ageDays / 30))} months` : `${(ageDays / 365).toFixed(1)} years`;
   const chips = [
     u.isOwner ? '<span class="pc-chip brand">Owner</span>' : '',
@@ -2092,7 +2121,7 @@ function statusMenu(anchor) {
 }
 
 /* ---------------- user settings ---------------- */
-const SPAGES = [['account', 'My Account', I.user], ['profile', 'Profile', I.camera], ['security', 'Security', I.shield], ['appearance', 'Appearance', I.palette]];
+const SPAGES = [['account', 'My Account', I.user], ['profile', 'Profile', I.camera], ['security', 'Security', I.shield], ['bots', 'Bots', I.chat], ['appearance', 'Appearance', I.palette]];
 const draftOf = u => ({ bio: u.bio || '', banner: u.banner || null, customStatus: u.customStatus || '' });
 const dirty = () => { if (!S.set) return false; const d = S.set.draft, m = draftOf(S.me); return d.bio !== m.bio || d.banner !== m.banner || d.customStatus !== m.customStatus; };
 
@@ -2123,10 +2152,11 @@ function nudgeBar() {
 function renderSettings(animate = true) {
   const s = S.set; if (!s) return;
   $$('.snav .nav[data-id]').forEach(n => n.classList.toggle('on', n.dataset.id === s.page));
-  const pages = { account: pageAccount, profile: pageProfile, security: pageSecurity, appearance: pageAppearance, server: pageServer };
+  const pages = { account: pageAccount, profile: pageProfile, security: pageSecurity, bots: pageBots, appearance: pageAppearance, server: pageServer };
   if (s.page === 'server' && !S.me?.isOwner) { s.page = 'account'; toast('Only MrTristin can manage the OpenChat server.'); }
   $('#sbody').innerHTML = `<div class="spage ${animate ? 'anim' : ''}">${pages[s.page]()}</div>`;
   if (animate) $('#sbody').scrollTop = 0;
+  if (s.page === 'bots' && !S.botsLoaded && !S.botsLoading) loadBots();
   if (s.page === 'profile') refreshProfile();
   saveBar();
 }
@@ -2201,9 +2231,8 @@ function resizeAvatar(file) {
       const m = Math.min(img.width, img.height);
       c.getContext('2d').drawImage(img, (img.width - m) / 2, (img.height - m) / 2, m, m, 0, 0, s, s);
       URL.revokeObjectURL(url);
-      let d = c.toDataURL('image/webp', 0.86);
-      if (!d.startsWith('data:image/webp')) d = c.toDataURL('image/jpeg', 0.88);
-      res(d);
+      // PNG so the native desktop client (GDI+, which has no WebP codec) can render it.
+      res(c.toDataURL('image/png'));
     };
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('bad image')); };
     img.src = url;
@@ -2299,6 +2328,131 @@ function deleteAccount() {
   };
   $('#dgo', m).onclick = go; $('#dpw', m).onkeydown = e => { if (e.key === 'Enter') go(); };
   $('#dpw', m).focus();
+}
+
+function botById(id) { return (S.bots || []).find(b => b.id === id); }
+function pageBots() {
+  const list = S.bots || [];
+  const atLimit = list.length >= 3;
+  const rows = list.length ? list.map(bot => `<div class="bot-row">
+      ${av({ username: bot.tag, avatar: bot.avatar || '' }, 's52')}
+      <div class="bot-info">
+        <b>${esc(bot.name || bot.tag)}<span class="owner-badge bot">BOT</span></b>
+        <span class="bot-tag">@${esc(bot.tag)}</span>
+        <code class="bot-token">${esc(bot.token)}</code>
+        <div class="bot-actions">
+          <button class="btn ghost sm" data-act="bot-avatar-pick" data-id="${esc(bot.id)}">${bot.avatar ? 'Change picture' : 'Set picture'}</button>
+          ${bot.avatar ? `<button class="btn ghost sm" data-act="bot-avatar-remove" data-id="${esc(bot.id)}">Remove picture</button>` : ''}
+          <button class="btn ghost sm" data-act="bot-rename" data-id="${esc(bot.id)}">Rename</button>
+          <button class="btn ghost sm" data-act="bot-token" data-id="${esc(bot.id)}">New token</button>
+          <button class="btn ghost sm" data-act="bot-copy-token" data-id="${esc(bot.id)}">Copy token</button>
+          <button class="btn ghost sm" data-act="bot-signin" data-id="${esc(bot.id)}">API help</button>
+          <button class="btn red sm" data-act="bot-delete" data-id="${esc(bot.id)}">Delete</button>
+        </div>
+      </div>
+    </div>`).join('') : '<p class="mut" style="margin:0">You don’t have any bots yet.</p>';
+  return `<h2 class="ph2">Bots</h2>
+    <div class="card pad"><h3>Create a bot</h3><p class="mut" style="margin-top:0">A bot is an account you own that signs in with a token instead of a password. It can send and receive messages, join groups and upload files, exactly like you. Everyone sees a BOT badge next to its name. You can have up to 3 bots, each with its own tag.</p>
+      <div class="bot-create">
+        <div><label class="fl">Tag</label><input class="input" id="botTag" maxlength="32" placeholder="helperbot" ${atLimit ? 'disabled' : ''}></div>
+        <div><label class="fl">Display name (optional)</label><input class="input" id="botName" maxlength="32" placeholder="Helper" ${atLimit ? 'disabled' : ''}></div>
+        <button class="btn" data-act="bot-create" ${atLimit ? 'disabled' : ''}>Create bot</button>
+      </div>
+      <div class="note" id="botNote"></div>
+      ${atLimit ? '<p class="bot-note">You have reached the 3-bot limit. Delete one to create another.</p>' : ''}
+    </div>
+    <h3 class="h3">My bots</h3>
+    <div class="card pad"><div class="bot-list">${rows}</div></div>
+    <div class="card pad"><h3>Good to know</h3><p class="mut" style="margin:0">A bot cannot create bots. Everything a bot posts carries its own name and the BOT badge. If you delete your account, your bots go with it. Bot tokens are sent as <code>Authorization: Bearer ocbot_…</code> on API requests.</p>
+      <label class="fl">API base URL</label><code class="bot-token">${esc(location.origin)}/api</code>
+      <p class="bot-note">Bots use the OpenChat REST API directly; they cannot sign in to the website.</p>
+    </div>`;
+}
+async function loadBots(force) {
+  if (S.botsLoading) return;
+  if (S.botsLoaded && !force) return;
+  S.botsLoading = true;
+  const j = await api('/api/account/bots');
+  S.botsLoading = false;
+  S.botsLoaded = true;
+  if (j.success) S.bots = Array.isArray(j.bots) ? j.bots : [];
+  if (S.set && S.set.page === 'bots') renderSettings(false);
+}
+function refreshBots() { S.botsLoaded = true; if (S.set && S.set.page === 'bots') renderSettings(false); }
+async function createBot() {
+  const tag = ($('#botTag')?.value || '').trim();
+  const name = ($('#botName')?.value || '').trim();
+  const note = $('#botNote');
+  if (!tag) { if (note) { note.className = 'note err'; note.textContent = 'Choose a tag for your bot.'; } return; }
+  const j = await api('/api/account/bots', { method: 'POST', body: { tag, name } });
+  if (!j.success) { if (note) { note.className = 'note err'; note.textContent = j.message || 'Could not create bot.'; } return; }
+  S.bots = [ ...(S.bots || []), j.bot ]; refreshBots(); toast('Bot created');
+}
+function botRename(id) {
+  const bot = botById(id); if (!bot) return;
+  const m = modal(`<h2>Rename bot</h2><label>Display name</label><input class="input" id="brn" style="width:100%" maxlength="32" value="${esc(bot.name || bot.tag)}">
+    <label>Tag</label><input class="input" id="brt" style="width:100%" maxlength="32" value="${esc(bot.tag)}">
+    <div class="note err" id="brerr"></div><div class="btns"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="brgo">Save</button></div>`);
+  const go = async () => {
+    const j = await api('/api/account/bots/' + encodeURIComponent(id), { method: 'PATCH', body: { name: $('#brn', m).value, tag: $('#brt', m).value } });
+    if (!j.success) { $('#brerr', m).textContent = j.message || 'Could not rename bot.'; return; }
+    S.bots = (S.bots || []).map(b => b.id === id ? j.bot : b); m.close(); refreshBots(); toast('Bot updated');
+  };
+  $('#brgo', m).onclick = go;
+}
+async function botNewToken(id) {
+  if (!confirm('Generate a new token? The old token stops working immediately.')) return;
+  const j = await api('/api/account/bots/' + encodeURIComponent(id) + '/token', { method: 'POST' });
+  if (!j.success) return toast(j.message || 'Could not create a token.');
+  S.bots = (S.bots || []).map(b => b.id === id ? j.bot : b); refreshBots(); toast('New token created');
+}
+function botAvatarPick(id) {
+  const input = document.createElement('input');
+  input.type = 'file'; input.accept = 'image/png,image/jpeg,image/webp';
+  input.onchange = async () => {
+    const file = input.files && input.files[0]; if (!file) return;
+    if (!file.type.startsWith('image/')) return toast('Choose an image file.');
+    let data; try { data = await resizeAvatar(file); } catch { return toast('Could not read that image.'); }
+    const j = await api('/api/account/bots/' + encodeURIComponent(id) + '/avatar', { method: 'POST', body: { data } });
+    if (!j.success) return toast(j.message || 'Upload failed.');
+    S.bots = (S.bots || []).map(b => b.id === id ? j.bot : b); refreshBots(); toast('Bot picture updated');
+  };
+  input.click();
+}
+async function botAvatarRemove(id) {
+  const j = await api('/api/account/bots/' + encodeURIComponent(id) + '/avatar', { method: 'POST', body: { data: null } });
+  if (!j.success) return toast(j.message || 'Could not remove picture.');
+  S.bots = (S.bots || []).map(b => b.id === id ? j.bot : b); refreshBots(); toast('Bot picture removed');
+}
+async function botDelete(id) {
+  const bot = botById(id); if (!bot) return;
+  if (!confirm(`Delete bot @${bot.tag}? This cannot be undone.`)) return;
+  const j = await api('/api/account/bots/' + encodeURIComponent(id), { method: 'DELETE' });
+  if (!j.success) return toast(j.message || 'Could not delete bot.');
+  S.bots = (S.bots || []).filter(b => b.id !== id); refreshBots(); toast('Bot deleted');
+}
+async function botCopyToken(id) {
+  const bot = botById(id); if (!bot) return;
+  await copyText(bot.token, 'Bot token copied');
+}
+function botApiHelp(id) {
+  const bot = botById(id); if (!bot) return;
+  const base = location.origin + '/api';
+  modal(`<h2>@${esc(bot.tag)} API</h2>
+    <p class="mut" style="margin:0 0 10px">Send this token as a Bearer token on every request. Bots cannot sign in to the website. Messages are text only.</p>
+    <label>Token</label><code class="bot-token">${esc(bot.token)}</code>
+    <label style="margin-top:12px">Base URL</label><code class="bot-token">${esc(base)}</code>
+    <label style="margin-top:12px">Endpoints</label>
+    <code class="bot-token">GET  ${esc(base)}/chat/channels
+GET  ${esc(base)}/chat/messages?channel=general
+POST ${esc(base)}/chat/messages
+GET  ${esc(base)}/friends
+GET  ${esc(base)}/dm/messages?with=ACCOUNT_ID
+POST ${esc(base)}/dm/messages
+GET  ${esc(base)}/groups</code>
+    <p class="bot-note">Send JSON like {"content":"Hello!"} for channels, or {"to":"ACCOUNT_ID","content":"Hi"} for DMs. Your owner's friends and groups apply.</p>
+    <div class="btns"><button class="btn ghost" data-close>Close</button><button class="btn" id="bcopy">Copy token</button></div>`);
+  const m = $('.modal'); if (m) $('#bcopy', m).onclick = () => copyText(bot.token, 'Bot token copied');
 }
 
 function pageAppearance() {
@@ -2855,6 +3009,14 @@ document.addEventListener('click', async e => {
     case 'save-profile': saveProfile(); break;
     case 'reset-profile': S.set.draft = draftOf(S.me); renderSettings(false); break;
     case 'edit-username': editUsername(); break;
+    case 'bot-create': await createBot(); break;
+    case 'bot-rename': botRename(id); break;
+    case 'bot-token': await botNewToken(id); break;
+    case 'bot-avatar-pick': botAvatarPick(id); break;
+    case 'bot-avatar-remove': await botAvatarRemove(id); break;
+    case 'bot-delete': await botDelete(id); break;
+    case 'bot-copy-token': await botCopyToken(id); break;
+    case 'bot-signin': botApiHelp(id); break;
     case 'reveal-email': S.set.revealed = !S.set.revealed; renderSettings(false); break;
     case 'copy-id': try { await navigator.clipboard.writeText(S.me.id); toast('User ID copied'); } catch { toast('Could not copy.'); } break;
     case 'pw-save': changePassword(); break;
