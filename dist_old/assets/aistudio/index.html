@@ -377,9 +377,9 @@ html[data-pref-glow="bright"] .rbtn.on{box-shadow:0 6px 24px rgba(var(--ar),.7)}
 .msg-edited{color:var(--muted);font-size:10px;margin-left:4px}
 .msg-tick{color:var(--muted);font-size:11px;font-weight:800;letter-spacing:-2px;margin-left:2px;cursor:default}
 .msg-tick.seen{color:#ff4d4d}
-.msg.pending-sending{opacity:.45;pointer-events:none}
-.msg.pending-sending .mtx{color:var(--muted)}
-.pending-label{color:var(--muted);font-style:italic;font-size:11px;margin-left:6px}
+.msg.pending-sending{opacity:1;pointer-events:none}
+.msg.pending-sending .mtx{color:inherit}
+.pending-label{display:none}
 .msg-tick.sending{color:var(--muted);letter-spacing:0}
 .msgs-wrap{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 .jump-present{position:absolute;right:18px;bottom:14px;z-index:30;padding:9px 16px;border-radius:999px;background:var(--panel3);border:1px solid var(--line);color:var(--text);font-size:13px;font-weight:700;box-shadow:0 8px 24px rgba(0,0,0,.35);cursor:pointer}

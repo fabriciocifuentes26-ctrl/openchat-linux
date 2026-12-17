@@ -2523,7 +2523,7 @@ app.post('/api/chat/messages', channelMessageRateLimit, asyncHandler(async (req,
   const savedChat = saveChat(chat);
   notifyChannelMessage(a, channel, content, access);
   ownerLog('MSG', `[${logField(access.serverName || (loadServerConfig().name + ' (main)'))}] #${logField(access.channelName)} <- ${whoLabel(ctx.author, a)}`);
-  await savedChat;
+  savedChat?.catch(() => {});
   res.json({ success: true });
 }));
 app.patch('/api/chat/messages/:id', asyncHandler(async (req, res) => {
@@ -3902,7 +3902,7 @@ app.post('/api/dm/messages', dmMessageRateLimit, asyncHandler(async (req, res) =
       actor: { id: ctx.author.id, username: ctx.author.username, avatar: avatarOf(ctx.author) || avatarOf(me), avatarOutline: ctx.author.avatarOutline || me.avatarOutline || 'none', isBot: !!ctx.author.isBot },
       target: { view: 'friends' },
     });
-    await savedDmRequest;
+    savedDmRequest?.catch(() => {});
     return res.json({ success: true, dmRequestSent: true, message: 'DM request sent — they need to accept it before you can DM.' });
   }
   const dms = readJson(DM_FILE, {});
@@ -3924,7 +3924,7 @@ app.post('/api/dm/messages', dmMessageRateLimit, asyncHandler(async (req, res) =
     title: mentioned ? `${senderName} mentioned you` : `Message from ${senderName}`,
     body: content, actor: { id: ctx.author.id, username: senderName, avatar: avatarOf(ctx.author) || avatarOf(me), avatarOutline: ctx.author.avatarOutline || me.avatarOutline || 'none', isBot: !!ctx.bot }, target: { view: 'dm', dm: me.id }
   });
-  await savedDms;
+  savedDms?.catch(() => {});
   res.json({ success: true });
 }));
 app.patch('/api/dm/messages/:id', asyncHandler(async (req, res) => {
