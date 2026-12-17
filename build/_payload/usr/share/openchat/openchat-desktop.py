@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """OpenChat native desktop client (Linux).
-Connects ONLY to the OpenChat API at https://openchat.loca.lt.
+Connects ONLY to the OpenChat API at https://openchat-pjym.onrender.com.
 No browser, no webview, no embedded webpage.
 """
 import json
@@ -14,7 +14,7 @@ import gi
 gi.require_version('Gtk', '3.0')
 from gi.repository import Gtk, GLib, Gdk, Pango
 
-API_BASE = "https://openchat.loca.lt"
+API_BASE = "https://openchat-pjym.onrender.com"
 APP_NAME = "OpenChat"
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "openchat"
 CONFIG_FILE = CONFIG_DIR / "desktop.json"
@@ -555,7 +555,7 @@ class OpenChatApp:
 def main():
     # Hard lock to the requested API endpoint.
     global API_BASE
-    API_BASE = "https://openchat.loca.lt"
+    API_BASE = "https://openchat-pjym.onrender.com"
     OpenChatApp()
     Gtk.main()
 

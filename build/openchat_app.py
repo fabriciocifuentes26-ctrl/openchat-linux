@@ -15,7 +15,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk, Pango
 
-API_BASE = "https://openchat.loca.lt"
+API_BASE = "https://openchat-pjym.onrender.com"
 CONFIG_DIR = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "openchat"
 CONFIG_FILE = CONFIG_DIR / "desktop.json"
 
@@ -1245,7 +1245,7 @@ class OpenChatApp:
 
 def main():
     global API_BASE
-    API_BASE = "https://openchat.loca.lt"
+    API_BASE = "https://openchat-pjym.onrender.com"
     OpenChatApp()
     Gtk.main()
 

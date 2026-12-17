@@ -2,7 +2,7 @@
 
 Every Linux client here is a **native ELF executable** that renders its own GTK
 UI styled like the OpenChat site (dark `#0b0d12` panels, violet `#7c5cff`
-accent). It talks to `https://openchat.loca.lt` over HTTP only. There is **no
+accent). It talks to `https://openchat-pjym.onrender.com` over HTTP only. There is **no
 browser, no webview, and no embedded webpage** anywhere in these builds.
 
 ## Built on this host
@@ -18,7 +18,7 @@ browser, no webview, and no embedded webpage** anywhere in these builds.
 | Windows portable `.zip` | yes | yes | yes | yes (AnyCPU .NET client) |
 
 Windows `OpenChat.exe` is rebuilt from `desktop/src` with .NET Framework 4.8 and
-now defaults to `https://openchat.loca.lt` instead of `localhost:3000`.
+now defaults to `https://openchat-pjym.onrender.com` instead of `localhost:3000`.
 
 ## Runtime requirements
 

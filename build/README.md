@@ -2,7 +2,7 @@
 
 Each Linux artifact is a **native ELF executable** (not a Python script) that
 renders its own GTK UI styled like the OpenChat site (dark `#0b0d12` panels,
-violet `#7c5cff` accent). It connects **only** to `https://openchat.loca.lt`
+violet `#7c5cff` accent). It connects **only** to `https://openchat-pjym.onrender.com`
 through the OpenChat HTTP API. There is **no browser, no webview, and no
 embedded webpage**.
 
