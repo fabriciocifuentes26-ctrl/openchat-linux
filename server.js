@@ -9,7 +9,7 @@ import zlib from 'zlib';
 import {
   mongoConfigured, mongoReady, initMongoSync, restoreDataFiles,
   scheduleDataFileSync, uploadMissingDataFiles, flushMongoSync, closeMongoSync,
-  restoreBinaryFiles, uploadMissingBinaryFiles, scheduleBinaryFileSync,
+  restoreBinaryFiles, restoreBinaryFile, uploadMissingBinaryFiles, scheduleBinaryFileSync,
   deleteBinaryFile, flushBinarySync,
   queueEmailOutbox,
 } from './mongo-sync.js';
@@ -391,6 +391,20 @@ function validAttachment(value) {
   if (!fs.existsSync(path.join(ATTACHMENT_DIR, id))) return null;
   return { id, name: String(value.name || 'attachment').slice(0, 240), size: Math.max(0, Number(value.size) || 0), type: String(value.type || 'application/octet-stream').slice(0, 120), url: `/api/attachments/${id}?name=${encodeURIComponent(String(value.name || 'attachment').slice(0, 240))}&type=${encodeURIComponent(String(value.type || 'application/octet-stream').slice(0, 120))}` };
 }
+// Wait for the MongoDB copy before confirming an attachment upload, so a
+// Render restart right after the upload cannot lose the file.
+async function waitForBinarySync(task, ms = 120000) {
+  if (!task) return false;
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve(task).catch(() => false),
+      new Promise((resolve) => { timer = setTimeout(() => resolve(false), ms); timer.unref?.(); }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 const ATTACHMENT_META_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'attachments-meta.json');
 function loadAttachmentMeta() {
   try {
@@ -494,7 +508,7 @@ app.post('/api/giphy/send', giphySendRateLimit, express.json({ limit: '4kb' }), 
     const attId = crypto.randomBytes(24).toString('hex');
     const attFile = path.join(ATTACHMENT_DIR, attId);
     fs.writeFileSync(attFile, buf, { mode: 0o600, flag: 'wx' });
-    scheduleBinaryFileSync(attFile);
+    await waitForBinarySync(scheduleBinaryFileSync(attFile));
     const name = `giphy-${gif.id}.gif`;
     rememberAttachment(attId, { name, type: 'image/gif', ownerId: me.id, createdAt: Date.now() });
     res.json({ success: true, attachment: { id: attId, name, size: buf.length, type: 'image/gif', url: attachmentUrl(attId, name, 'image/gif') } });
@@ -518,12 +532,12 @@ app.post('/api/attachments', (req, res, next) => {
     if (size > MAX_ATTACHMENT_BYTES && !failed) { failed = true; req.unpipe(out); out.end(); }
   });
   out.on('error', err => { if (!failed) next(err); });
-  out.on('finish', () => {
+  out.on('finish', async () => {
     if (failed) { try { fs.unlinkSync(file); } catch {} return res.status(413).json({ success: false, message: 'Files must be 5 GB or smaller.' }); }
     const type = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 120);
     rememberAttachment(id, { name, type, ownerId: me.id, createdAt: Date.now() });
-    scheduleBinaryFileSync(file);
-    res.json({ success: true, attachment: { id, name, size, type, url: attachmentUrl(id, name, type) } });
+    await waitForBinarySync(scheduleBinaryFileSync(file));
+    if (!res.headersSent) res.json({ success: true, attachment: { id, name, size, type, url: attachmentUrl(id, name, type) } });
   });
   req.pipe(out);
 });
@@ -545,11 +559,13 @@ app.get('/api/attachments', (req, res) => {
     .slice(0, limit);
   res.json({ success: true, attachments });
 });
-app.get('/api/attachments/:id/info', (req, res) => {
+app.get('/api/attachments/:id/info', async (req, res) => {
   const id = String(req.params.id || '');
   if (!/^[a-f0-9]{48}$/.test(id)) return res.status(404).json({ success: false, message: 'Attachment not found.' });
+  const file = path.join(ATTACHMENT_DIR, id);
+  if (!fs.existsSync(file)) await restoreBinaryFile(file);
   let size;
-  try { size = fs.statSync(path.join(ATTACHMENT_DIR, id)).size; } catch { return res.status(404).json({ success: false, message: 'Attachment not found.' }); }
+  try { size = fs.statSync(file).size; } catch { return res.status(404).json({ success: false, message: 'Attachment not found.' }); }
   const meta = loadAttachmentMeta()[id] || {};
   const name = String(meta.name || req.query.name || 'attachment').slice(0, 240);
   const type = String(meta.type || req.query.type || 'application/octet-stream').slice(0, 120);
@@ -588,9 +604,10 @@ function parseByteRange(header, total) {
   if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total) return null;
   return { start, end };
 }
-app.get('/api/attachments/:id', (req, res) => {
+app.get('/api/attachments/:id', async (req, res) => {
   if (!/^[a-f0-9]{48}$/.test(req.params.id)) return res.status(404).end();
   const file = path.join(ATTACHMENT_DIR, req.params.id);
+  if (!fs.existsSync(file)) await restoreBinaryFile(file);
   let total;
   try { total = fs.statSync(file).size; } catch { return res.status(404).end(); }
   const name = String(req.query.name || 'attachment').replace(/[\r\n"\\]/g, '_').slice(0, 240);

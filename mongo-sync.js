@@ -27,6 +27,7 @@ const lastUploaded = new Map();
 const retryTimers = new Map();
 const binaryQueues = new Map();
 const binaryRetryTimers = new Map();
+const restoreTasks = new Map();
 
 function cleanError(err) {
   return String(err?.message || err || 'unknown error').replace(/\/\/[^@\s/]+@/g, '//<redacted>@');
@@ -184,15 +185,16 @@ function scheduleBinaryRetry(key) {
 }
 
 async function doBinaryUpload(key) {
-  if (!mongoBinaryReady()) return;
+  if (!mongoBinaryReady()) return false;
   const file = path.join(dataDir, ...key.split('/'));
-  if (!fs.existsSync(file)) return;
+  if (!fs.existsSync(file)) return false;
   try {
     await uploadBinaryKey(key, file);
+    return true;
   } catch (err) {
     console.error(`   MongoDB file save failed for ${key}: ${cleanError(err)}`);
     scheduleBinaryRetry(key);
-    throw err;
+    return false;
   }
 }
 
@@ -217,9 +219,69 @@ export function deleteBinaryFile(file) {
     binaryRetryTimers.delete(key);
   }
   return runBinaryTask(key, async () => {
-    try { await deleteBucketFilesByName(key); }
-    catch (err) { console.error(`   MongoDB file delete failed for ${key}: ${cleanError(err)}`); }
+    try { await deleteBucketFilesByName(key); return true; }
+    catch (err) { console.error(`   MongoDB file delete failed for ${key}: ${cleanError(err)}`); return false; }
   });
+}
+
+async function downloadBucketFile(key, target, fileDoc) {
+  let doc = fileDoc;
+  if (!doc) {
+    const docs = await bucket.find({ filename: key }).sort({ uploadDate: -1 }).limit(1).toArray();
+    doc = docs[0];
+  }
+  if (!doc) throw new Error('File is not in MongoDB.');
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  const temp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.${Math.random().toString(16).slice(2)}.restore.tmp`);
+  try {
+    await new Promise((resolve, reject) => {
+      const src = bucket.openDownloadStream(doc._id);
+      const dst = fs.createWriteStream(temp, { mode: 0o600, flags: 'wx' });
+      let done = false;
+      const fail = (err) => {
+        if (done) return;
+        done = true;
+        src.destroy();
+        dst.destroy();
+        reject(err);
+      };
+      src.on('error', fail);
+      dst.on('error', fail);
+      dst.on('finish', () => { if (!done) { done = true; resolve(); } });
+      src.pipe(dst);
+    });
+    fs.renameSync(temp, target);
+  } catch (err) {
+    try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch {}
+    throw err;
+  }
+}
+
+function restoreKeyToFile(key, target, fileDoc) {
+  const running = restoreTasks.get(key);
+  if (running) return running;
+  const task = (async () => {
+    if (fs.existsSync(target)) return;
+    await downloadBucketFile(key, target, fileDoc);
+  })().finally(() => {
+    if (restoreTasks.get(key) === task) restoreTasks.delete(key);
+  });
+  restoreTasks.set(key, task);
+  return task;
+}
+
+// Download one stored file on demand when it is missing from local disk.
+export async function restoreBinaryFile(file) {
+  if (!mongoBinaryReady()) return false;
+  const key = binaryKeyFor(file);
+  if (!key) return false;
+  if (fs.existsSync(file)) return true;
+  try {
+    await restoreKeyToFile(key, file, null);
+    return fs.existsSync(file);
+  } catch (err) {
+    return false;
+  }
 }
 
 export async function restoreBinaryFiles() {
@@ -236,29 +298,10 @@ export async function restoreBinaryFiles() {
   for (const [key, f] of latest) {
     const target = path.join(dataDir, ...key.split('/'));
     if (fs.existsSync(target)) continue;
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    const temp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.restore.tmp`);
     try {
-      await new Promise((resolve, reject) => {
-        const src = bucket.openDownloadStream(f._id);
-        const dst = fs.createWriteStream(temp, { mode: 0o600, flags: 'wx' });
-        let done = false;
-        const fail = (err) => {
-          if (done) return;
-          done = true;
-          src.destroy();
-          dst.destroy();
-          reject(err);
-        };
-        src.on('error', fail);
-        dst.on('error', fail);
-        dst.on('finish', () => { if (!done) { done = true; resolve(); } });
-        src.pipe(dst);
-      });
-      fs.renameSync(temp, target);
+      await restoreKeyToFile(key, target, f);
       count++;
     } catch (err) {
-      try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch {}
       console.error(`   MongoDB restore failed for ${key}: ${cleanError(err)}`);
     }
   }
