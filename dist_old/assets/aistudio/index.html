@@ -2031,7 +2031,24 @@ function authScreen(mode = 'login') {
     const body = { username, password, email, displayName: mode === 'register' ? ($('#adn')?.value.trim() || '') : '', dob: mode === 'register' ? dm : '' };
     if (mode === 'register') body.acceptTerms = $('#agreeTerms')?.checked === true;
     const j = await api('/api/auth/' + (mode === 'login' ? 'login' : 'register'), { method: 'POST', body });
-    if (!j.success) { if (j.banned) return; $('#aerr').className = 'note err'; $('#aerr').textContent = j.message || 'Something went wrong.'; nudge($('.acard')); return; }
+    if (!j.success) {
+      if (j.banned) return;
+      $('#aerr').className = 'note err'; $('#aerr').textContent = j.message || 'Something went wrong.'; nudge($('.acard'));
+      const wrongLogin = mode === 'login' && (j._status === 401 || /invalid username or password/i.test(j.message || ''));
+      if (wrongLogin) {
+        const fb = $('#forgotBox');
+        if (fb) {
+          fb.hidden = false;
+          const fu = $('#aforgotUser');
+          if (fu && !fu.value.trim()) fu.value = enteredUsername;
+          const fn = $('#aforgotNote');
+          if (fn) { fn.className = 'note err'; fn.textContent = 'Wrong username or password. Send a reset code to the email on this account to set a new password.'; }
+          fb.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          $('#aforgotUser')?.focus();
+        }
+      }
+      return;
+    }
     if (j.pendingApproval) { $('#aerr').className = 'note ok'; $('#aerr').textContent = j.message || 'Application sent! Waiting for owner approval.'; return; }
     if (j.token && j.user) {
       S.token = j.token; S.me = j.user;
