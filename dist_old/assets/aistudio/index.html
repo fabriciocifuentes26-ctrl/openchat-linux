@@ -1576,10 +1576,30 @@ const bugHunterBadge = u => {
   const level = u?.bugHunter;
   if (!level) return '';
   const cls = level === 'red' ? 'red' : level === 'yellow' ? 'yellow' : 'green';
-  return `<span class="owner-badge bug-hunter-badge ${cls}" title="Bug Hunter: ${esc(BUG_HUNTER_LABELS[level] || 'Bug Hunter')}">${I.bug}</span>`;
+  const label = u?.isOwner && level === 'red' ? 'Owner · bug fixer' : (BUG_HUNTER_LABELS[level] || 'Bug Hunter');
+  return `<span class="owner-badge bug-hunter-badge ${cls}" title="Bug Hunter: ${esc(label)}">${I.bug}</span>`;
 };
 const ownerBadge = u => (u?.isOwner ? '<span class="owner-badge">Owner</span>' : '') + (u?.isAdmin && !u?.isOwner ? '<span class="owner-badge admin-badge">ADMIN</span>' : '') + bugHunterBadge(u);
 const botBadge = u => u?.isBot ? '<span class="owner-badge bot">BOT</span>' : '';
+const canToggleBugHunter = u => {
+  if (!S.me || !u || u.isBot || u.isOwner) return false;
+  if (S.me.isOwner) return true;
+  return S.me.isAdmin === true && u.isAdmin !== true;
+};
+const bugHunterPanelBtn = u => {
+  if (!S.me || !u || u.isBot) return '';
+  if (u.isOwner) return `<button class="btn ghost sm" disabled title="The owner is always a red Bug Hunter. This setting is locked.">Bug Hunter (owner)</button>`;
+  if (canToggleBugHunter(u)) return `<button class="btn ghost sm" data-act="bug-hunter-toggle" data-id="${esc(u.id)}">${u.bugHunter ? 'Remove Bug Hunter' : 'Make Bug Hunter'}</button>`;
+  if ((S.me.isOwner || S.me.isAdmin) && u.isAdmin) return `<button class="btn ghost sm" disabled title="Only the owner can change Bug Hunter for admins.">Bug Hunter (owner only)</button>`;
+  return '';
+};
+const bugHunterProfileBtn = u => {
+  if (!S.me || !u || u.isBot) return '';
+  if (u.isOwner) return `<button class="btn ghost" disabled title="The owner is always a red Bug Hunter. This setting is locked.">Bug Hunter (owner)</button>`;
+  if (canToggleBugHunter(u)) return `<button class="btn ghost" data-act="bug-hunter-toggle" data-id="${esc(u.id)}">${u.bugHunter ? 'Remove Bug Hunter' : 'Make Bug Hunter'}</button>`;
+  if ((S.me.isOwner || S.me.isAdmin) && u.isAdmin) return `<button class="btn ghost" disabled title="Only the owner can change Bug Hunter for admins.">Bug Hunter (owner only)</button>`;
+  return '';
+};
 function fmt(ts) {
   const d = new Date(ts), n = new Date();
   const style = prefs.timestampStyle || '12h';
@@ -4094,7 +4114,7 @@ async function openLimitedAdminPanel() {
     const row = rowOf.get(u.id);
     const canWarn = !u.isBot && u.id !== S.me.id;
     const next = Math.min(7, (u.warnLevel || u.warnCount || 0) + 1);
-    return `<div class="admin-row"><span class="copy"><b>${esc(u.username)}${u.isOwner ? ' (Owner)' : row ? ` — Admin row ${row}` : ''}</b><small>Warnings: ${u.warnCount || 0}/7${u.lockedUntil > Date.now() ? ' · 🔒 locked until ' + new Date(u.lockedUntil).toLocaleString() : u.mutedUntil > Date.now() ? ' · muted until ' + new Date(u.mutedUntil).toLocaleString() : ''}${(u.warnings || []).length ? ' · last: ' + esc((u.warnings[u.warnings.length - 1].reason || 'no reason')) + ` (warning ${u.warnings[u.warnings.length - 1].level} by ${esc(u.warnings[u.warnings.length - 1].byUsername || '')})` : ''}</small></span>${canWarn ? `<button class="btn ghost sm" data-act="warn-user" data-id="${esc(u.id)}">Warn (${next}/7)</button>` : ''}${(u.warnCount || 0) > 0 && u.id !== S.me.id ? `<button class="btn ghost sm" data-act="warnings-clear" data-id="${esc(u.id)}">Clear warnings</button>` : ''}</div>`;
+    return `<div class="admin-row"><span class="copy"><b>${esc(u.username)}${u.isOwner ? ' (Owner)' : row ? ` — Admin row ${row}` : ''}</b><small>Warnings: ${u.warnCount || 0}/7${u.lockedUntil > Date.now() ? ' · 🔒 locked until ' + new Date(u.lockedUntil).toLocaleString() : u.mutedUntil > Date.now() ? ' · muted until ' + new Date(u.mutedUntil).toLocaleString() : ''}${(u.warnings || []).length ? ' · last: ' + esc((u.warnings[u.warnings.length - 1].reason || 'no reason')) + ` (warning ${u.warnings[u.warnings.length - 1].level} by ${esc(u.warnings[u.warnings.length - 1].byUsername || '')})` : ''}</small></span>${bugHunterPanelBtn(u)}${canWarn ? `<button class="btn ghost sm" data-act="warn-user" data-id="${esc(u.id)}">Warn (${next}/7)</button>` : ''}${(u.warnCount || 0) > 0 && u.id !== S.me.id ? `<button class="btn ghost sm" data-act="warnings-clear" data-id="${esc(u.id)}">Clear warnings</button>` : ''}</div>`;
   }).join('') || '<div class="mut">No users.</div>';
   $('.modal', ov).innerHTML = `<button class="sclose" data-close title="Close">${I.x}</button><h2>Admin panel</h2><p class="mut">Admins can give warnings 1–2 to anyone (even the owner). Warnings 3–7, bans, applications and role changes are owner-only.</p><section class="admin-section"><div class="admin-list">${userRows}</div></section>`;
 }
@@ -4103,7 +4123,7 @@ async function refreshAdminPanel(ov = $('.owner-admin')) {
   const j = await api('/api/admin/users');
   if (!j.success) { $('.modal', ov).innerHTML = `<h2>Owner panel</h2><div class="note err">${esc(j.message || 'Could not load admin data.')}</div>`; return; }
   S._panelUsers = j.users;
-  const userRows = j.users.map(u => `<div class="admin-row"><span class="copy"><b>${esc(u.username)}${u.isAdmin ? ' · ADMIN' : ''}</b><small>${esc(u.email || u.id)} · joined ${dateLong(u.createdAt)} · ${u.online ? 'online' : 'offline'} · warnings ${u.warnCount || 0}/7${u.lockedUntil > Date.now() ? ' · 🔒 locked until ' + new Date(u.lockedUntil).toLocaleString() : u.mutedUntil > Date.now() ? ' · muted until ' + new Date(u.mutedUntil).toLocaleString() : ''}</small></span><button class="btn ghost sm" data-act="warn-user" data-id="${esc(u.id)}">Warn (${Math.min(7, (u.warnLevel || u.warnCount || 0) + 1)}/7)</button>${(u.warnCount || 0) > 0 ? `<button class="btn ghost sm" data-act="warnings-clear" data-id="${esc(u.id)}">Clear warnings</button>` : ''}<button class="btn red sm" data-act="owner-ban" data-id="${esc(u.id)}">Ban</button></div>`).join('') || '<div class="mut">No regular users.</div>';
+  const userRows = j.users.map(u => `<div class="admin-row"><span class="copy"><b>${esc(u.username)}${u.isAdmin ? ' · ADMIN' : ''}</b><small>${esc(u.email || u.id)} · joined ${dateLong(u.createdAt)} · ${u.online ? 'online' : 'offline'} · warnings ${u.warnCount || 0}/7${u.lockedUntil > Date.now() ? ' · 🔒 locked until ' + new Date(u.lockedUntil).toLocaleString() : u.mutedUntil > Date.now() ? ' · muted until ' + new Date(u.mutedUntil).toLocaleString() : ''}</small></span>${bugHunterPanelBtn(u)}<button class="btn ghost sm" data-act="warn-user" data-id="${esc(u.id)}">Warn (${Math.min(7, (u.warnLevel || u.warnCount || 0) + 1)}/7)</button>${(u.warnCount || 0) > 0 ? `<button class="btn ghost sm" data-act="warnings-clear" data-id="${esc(u.id)}">Clear warnings</button>` : ''}<button class="btn red sm" data-act="owner-ban" data-id="${esc(u.id)}">Ban</button></div>`).join('') || '<div class="mut">No regular users.</div>';
   const appealByUser = new Map(j.appeals.map(a => [a.accountId, a]));
   const bannedRows = j.bannedUsers.map(u => { const appeal = appealByUser.get(u.id); return `<div class="admin-row"><span class="copy"><b>${esc(u.username)}</b><small>${esc(u.email || u.id)} · banned ${dateLong(u.bannedAt)}${u.banReason ? ' · ' + esc(u.banReason) : ''}${appeal ? ' · Appeal pending' : ' · Appeal required'}</small></span>${appeal ? `<button class="btn sm" data-act="owner-restore" data-id="${esc(u.id)}" data-appeal="${esc(appeal.id)}">Allow</button>` : ''}</div>`; }).join('') || '<div class="mut">No banned users.</div>';
   const appealRows = j.appeals.map(a => `<div class="admin-row"><span class="copy"><b>${esc(a.username)} · appeal</b><small>${esc(a.message)} · ${dateLong(a.createdAt)}</small></span><button class="btn sm" data-act="appeal-accept" data-id="${esc(a.id)}" data-user="${esc(a.accountId)}">Restore</button><button class="btn red sm" data-act="appeal-reject" data-id="${esc(a.id)}">Reject</button></div>`).join('') || '<div class="mut">No pending appeals.</div>';
@@ -4440,7 +4460,7 @@ function profile(id) {
   const isF = !!friendById(id), out = S.fr.outgoing.some(x => x.id === id), inc = S.fr.incoming.some(x => x.id === id);
   const relationship = mine ? 'Your account' : isF ? 'Friend' : inc ? 'Incoming request' : out ? 'Request sent' : 'Not friends';
   let btns = '';
-  if (mine) btns = `<button class="btn" data-act="settings" data-id="profile" data-close>Edit profile</button>`;
+  if (mine) btns = `<button class="btn" data-act="settings" data-id="profile" data-close>Edit profile</button>` + (S.me?.isOwner ? bugHunterProfileBtn(meView()) : '');
   else if (isF) btns = `<button class="btn" data-act="dm" data-id="${esc(id)}" data-close>Message</button><button class="btn red" data-act="remove" data-id="${esc(id)}" data-close>Remove friend</button>`;
   else if (inc) btns = `<button class="btn" data-act="accept" data-id="${esc(id)}" data-close>Accept request</button><button class="btn ghost" data-act="decline" data-id="${esc(id)}" data-close>Decline</button>`;
   else if (out) btns = `<button class="btn ghost" data-act="decline" data-id="${esc(id)}" data-close>Cancel request</button>`;
@@ -4454,6 +4474,7 @@ function profile(id) {
     else if (!isF) adminBtns.push(`<button class="btn ghost" data-act="dmreq-send" data-id="${esc(id)}">DM request</button>`);
   }
   if (S.me.isOwner && !u.isOwner && !u.isBot) adminBtns.push(`<button class="btn ghost" data-act="admin-toggle" data-id="${esc(id)}">${u.isAdmin ? 'Remove admin' : 'Add as admin'}</button>`);
+  if (!mine) { const hb = bugHunterProfileBtn(u); if (hb) adminBtns.push(hb); }
   if ((S.me.isOwner || S.me.isAdmin) && !mine && !u.isBot) {
     adminBtns.push(`<button class="btn ghost" data-act="warn-user" data-id="${esc(id)}">Warn user (next: warning ${Math.min(7, (u.warnLevel || u.warnCount || 0) + 1)} of 7)</button>`);
     if ((u.warnCount || 0) > 0) adminBtns.push(`<button class="btn ghost" data-act="warnings-clear" data-id="${esc(id)}">Clear warnings</button>`);
@@ -4533,7 +4554,7 @@ function pageBugHunter() {
       <div class="bh-hero card pad">
         <div class="bh-icon ${esc(level)}">${I.bug}</div>
         <h3>Bug Hunter</h3>
-        <p class="mut">You are a Bug Hunter. Open the bug icon in the sidebar to report bugs.</p>
+        <p class="mut">${S.me?.isOwner ? 'You are the OpenChat owner and always a red Bug Hunter. Open the bug icon in the sidebar to report bugs.' : 'You are a Bug Hunter. Open the bug icon in the sidebar to report bugs.'}</p>
         <span class="bh-status ${level === 'red' ? 'rejected' : level === 'yellow' ? 'open' : 'accepted'}">${esc(label)}</span>
         <button class="btn" data-act="bug-hunter-open">Open Bug Hunter panel</button>
       </div>
@@ -5812,6 +5833,25 @@ document.addEventListener('click', async e => {
       if (!j.success) { toast(j.message || 'Could not change admin.'); break; }
       toast(j.user.isAdmin ? `${u.username} is now an admin.` : `${u.username} is no longer an admin.`);
       loadMembers(); renderSide(); break;
+    }
+    case 'bug-hunter-toggle': {
+      const u = userById(id) || (S.members || []).find(x => x.id === id) || (S._panelUsers || []).find(x => x.id === id);
+      if (!u) break;
+      const j = await api('/api/admin/set-bug-hunter', { method: 'POST', body: { userId: id, isBugHunter: !u.bugHunter } });
+      if (!j.success) { toast(j.message || 'Could not change Bug Hunter.'); break; }
+      const nm = u.username || j.user?.username || 'User';
+      if (j.user) u.bugHunter = j.user.bugHunter || null;
+      toast(j.user?.bugHunter ? `${nm} is now a Bug Hunter.` : `${nm} is no longer a Bug Hunter.`);
+      await loadMembers(); loadFriends(true);
+      const profileOpen = !!$('.modal.pcm');
+      if (profileOpen) { $$('.ov').forEach(o => o.remove()); profile(id); }
+      const pov = $('.owner-admin');
+      if (pov) {
+        if (S.me?.isOwner) refreshAdminPanel(pov);
+        else { pov.remove(); openLimitedAdminPanel(); }
+      }
+      renderRail();
+      break;
     }
     case 'warn-user': {
       const u = userById(id) || (S._panelUsers || []).find(x => x.id === id); if (!u) break;

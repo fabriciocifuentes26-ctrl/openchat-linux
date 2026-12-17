@@ -1531,9 +1531,11 @@ function accountLocked(account) {
 
 // ---------- Bug Hunter applications, badges and reports ----------
 // Anyone can apply in Settings → Bug Hunter. The owner gets an OpenChat
-// notification and accepts or rejects the request in the owner panel. Accepted
-// hunters report bugs in the Bug Hunter panel. Three accepted reports turn the
-// badge yellow; an accepted severe report turns it red.
+// notification and accepts or rejects the request in the owner panel. The
+// owner and admins can also make regular users Bug Hunters directly; only the
+// owner can change Bug Hunter for admins. The owner is always a red Bug Hunter.
+// Accepted hunters report bugs in the Bug Hunter panel. Three accepted reports
+// turn the badge yellow; an accepted severe report turns it red.
 const BUG_HUNTERS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'bug-hunters.json');
 const BUG_HUNTER_REQUESTS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'bug-hunter-requests.json');
 const BUG_REPORTS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'bug-reports.json');
@@ -1574,8 +1576,12 @@ function saveBugHunters(data) {
 }
 function bugHunterLevel(accountId) {
   if (!accountId) return null;
+  if (accountId === resolveOpenChatOwnerId()) return 'red';
   const hunters = loadBugHunters();
   return hunters[accountId]?.level || null;
+}
+function isBugHunterAccount(account) {
+  return !!account && (isOpenChatOwner(account) || !!loadBugHunters()[account.id]);
 }
 function loadBugHunterRequests() {
   const data = readJson(BUG_HUNTER_REQUESTS_FILE, []);
@@ -1647,8 +1653,9 @@ function notifyOwnerBugHunter(db, payload) {
 app.get('/api/bughunter/status', (req, res) => {
   const ctx = authed(req, res); if (!ctx) return;
   const me = ctx.account;
+  const owner = isOpenChatOwner(me);
   const hunters = loadBugHunters();
-  const hunter = hunters[me.id] || null;
+  const hunter = owner ? { level: 'red', owner: true } : (hunters[me.id] || null);
   const requests = loadBugHunterRequests().filter(r => r.accountId === me.id).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
   const latest = requests[0] || null;
   const stats = bugHunterStats(me.id);
@@ -1657,7 +1664,7 @@ app.get('/api/bughunter/status', (req, res) => {
     status: hunter ? 'hunter' : (latest?.status || 'none'),
     isHunter: !!hunter,
     level: hunter?.level || null,
-    label: hunter ? (BUG_HUNTER_LABELS[hunter.level] || 'Bug Hunter') : null,
+    label: hunter ? (owner ? 'Owner · Bug Hunter' : (BUG_HUNTER_LABELS[hunter.level] || 'Bug Hunter')) : null,
     stats,
     request: latest ? bugHunterPublicRequest(latest) : null,
   });
@@ -1667,7 +1674,7 @@ app.post('/api/bughunter/apply', bugHunterApplyRateLimit, (req, res) => {
   const me = ctx.account;
   const reason = String(req.body?.reason ?? '').trim();
   if (reason.length > BUG_HUNTER_REASON_MAX) return res.status(400).json({ success: false, message: `Keep your reason under ${BUG_HUNTER_REASON_MAX} characters.` });
-  if (loadBugHunters()[me.id]) return res.status(400).json({ success: false, message: 'You are already a Bug Hunter.' });
+  if (isBugHunterAccount(me)) return res.status(400).json({ success: false, message: 'You are already a Bug Hunter.' });
   const requests = loadBugHunterRequests();
   if (requests.some(r => r.accountId === me.id && r.status === 'pending'))
     return res.status(409).json({ success: false, message: 'Your application is already waiting for the owner.' });
@@ -1689,7 +1696,7 @@ app.post('/api/bughunter/apply', bugHunterApplyRateLimit, (req, res) => {
 });
 app.get('/api/bughunter/reports/mine', (req, res) => {
   const ctx = authed(req, res); if (!ctx) return;
-  if (!loadBugHunters()[ctx.account.id]) return res.status(403).json({ success: false, message: 'Only Bug Hunters can use this.' });
+  if (!isBugHunterAccount(ctx.account)) return res.status(403).json({ success: false, message: 'Only Bug Hunters can use this.' });
   const reports = loadBugReports().filter(r => r.reporterId === ctx.account.id)
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)).slice(0, 100).map(publicBugReport);
   res.json({ success: true, reports });
@@ -1697,7 +1704,7 @@ app.get('/api/bughunter/reports/mine', (req, res) => {
 app.post('/api/bughunter/reports', bugReportRateLimit, (req, res) => {
   const ctx = authed(req, res); if (!ctx) return;
   const me = ctx.account;
-  if (!loadBugHunters()[me.id]) return res.status(403).json({ success: false, message: 'Only Bug Hunters can use this.' });
+  if (!isBugHunterAccount(me)) return res.status(403).json({ success: false, message: 'Only Bug Hunters can use this.' });
   const title = String(req.body?.title ?? '').trim();
   const details = String(req.body?.details ?? '').trim();
   if (!title || !details) return res.status(400).json({ success: false, message: 'Write a title and describe the bug.' });
@@ -1764,15 +1771,27 @@ app.get('/api/admin/bughunter', (req, res) => {
   const requests = loadBugHunterRequests().filter(r => r.status === 'pending')
     .sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0)).map(bugHunterPublicRequest);
   const reports = loadBugReports().sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0)).slice(0, 150).map(publicBugReport);
-  const hunters = Object.entries(loadBugHunters()).map(([accountId, hunter]) => {
-    const account = ctx.db.accounts.find(a => a.id === accountId);
-    const stats = bugHunterStats(accountId);
-    return {
-      accountId, username: account?.username || 'Unknown', level: hunter.level,
-      label: BUG_HUNTER_LABELS[hunter.level] || 'Bug Hunter',
-      acceptedCount: stats.acceptedCount, severeCount: stats.severeCount, addedAt: hunter.addedAt,
-    };
-  }).sort((a, b) => a.username.localeCompare(b.username));
+  const ownerAccount = ctx.db.accounts.find(a => isOpenChatOwner(a));
+  const hunters = Object.entries(loadBugHunters())
+    .filter(([accountId]) => !ownerAccount || accountId !== ownerAccount.id)
+    .map(([accountId, hunter]) => {
+      const account = ctx.db.accounts.find(a => a.id === accountId);
+      const stats = bugHunterStats(accountId);
+      return {
+        accountId, username: account?.username || 'Unknown', level: hunter.level,
+        label: BUG_HUNTER_LABELS[hunter.level] || 'Bug Hunter',
+        acceptedCount: stats.acceptedCount, severeCount: stats.severeCount, addedAt: hunter.addedAt,
+      };
+    });
+  if (ownerAccount) {
+    const stats = bugHunterStats(ownerAccount.id);
+    hunters.push({
+      accountId: ownerAccount.id, username: ownerAccount.username, level: 'red',
+      label: 'Owner · Bug Hunter', isOwner: true,
+      acceptedCount: stats.acceptedCount, severeCount: stats.severeCount, addedAt: ownerAccount.createdAt || 0,
+    });
+  }
+  hunters.sort((a, b) => a.username.localeCompare(b.username));
   res.json({ success: true, requests, reports, hunters });
 });
 app.get('/api/admin/bughunter-requests', (req, res) => {
@@ -1895,6 +1914,7 @@ app.get('/api/admin/panel', (req, res) => {
   const pub = (a) => ({
     id: a.id, username: a.username, discriminator: a.discriminator, avatar: avatarOf(a),
     createdAt: a.createdAt, isOwner: isOpenChatOwner(a), isAdmin: a.isAdmin === true && !isOpenChatOwner(a),
+    bugHunter: bugHunterLevel(a.id),
     adminSince: a.adminSince || null, warnCount: warnCountOf(a), mutedUntil: muteUntilOf(a),
     warnings: Array.isArray(a.warnings) ? a.warnings : [],
   });
@@ -2009,6 +2029,66 @@ app.post('/api/admin/set-admin', (req, res) => {
   target.isAdmin = makeAdmin;
   target.adminSince = makeAdmin ? (target.adminSince || Date.now()) : null;
   saveDb(ctx.db);
+  res.json({ success: true, user: publicAccount(target) });
+});
+
+app.post('/api/admin/set-bug-hunter', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const caller = ctx.account;
+  if (!isOpenChatOwner(caller) && caller.isAdmin !== true) return res.status(403).json({ success: false, message: 'Admin access required.' });
+  const target = ctx.db.accounts.find(a => a.id === String(req.body?.userId || ''));
+  if (!target) return res.status(404).json({ success: false, message: 'User not found.' });
+  if (isOpenChatOwner(target)) return res.status(400).json({ success: false, message: 'The OpenChat owner is always a red Bug Hunter. This setting is locked.' });
+  if (target.isBot) return res.status(400).json({ success: false, message: 'Bots cannot be Bug Hunters.' });
+  if (target.isAdmin === true && !isOpenChatOwner(caller)) return res.status(403).json({ success: false, message: 'Only the owner can change Bug Hunter for admins.' });
+  const make = req.body?.isBugHunter === true;
+  const hunters = loadBugHunters();
+  let changed = false;
+  if (make) {
+    if (!hunters[target.id]) {
+      const stats = bugHunterStats(target.id);
+      const level = stats.severeCount > 0 ? 'red' : (stats.acceptedCount >= 3 ? 'yellow' : 'green');
+      hunters[target.id] = {
+        level, addedAt: Date.now(), updatedAt: Date.now(),
+        grantedBy: caller.id, grantedByUsername: caller.username,
+      };
+      saveBugHunters(hunters);
+      changed = true;
+    }
+    const requests = loadBugHunterRequests();
+    let requestChanged = false;
+    for (const r of requests) {
+      if (r.accountId === target.id && r.status === 'pending') {
+        r.status = 'approved'; r.decidedAt = Date.now(); r.decidedBy = caller.username;
+        requestChanged = true;
+      }
+    }
+    if (requestChanged) saveBugHunterRequests(requests);
+    if (changed) {
+      addNotification(target.id, {
+        type: 'bughunter_decision', category: 'activity', important: true,
+        title: 'You are now a Bug Hunter!',
+        body: `${caller.username} made you a Bug Hunter. Open Settings → Bug Hunter or the bug button to report bugs.`,
+        actor: notificationActor(caller),
+        target: { view: 'settings', tab: 'bughunter' },
+      });
+    }
+  } else {
+    if (hunters[target.id]) {
+      delete hunters[target.id];
+      saveBugHunters(hunters);
+      changed = true;
+    }
+    if (changed) {
+      addNotification(target.id, {
+        type: 'bughunter_decision', category: 'activity', important: true,
+        title: 'Bug Hunter role removed',
+        body: `${caller.username} removed your Bug Hunter role.`,
+        actor: notificationActor(caller),
+        target: { view: 'settings', tab: 'bughunter' },
+      });
+    }
+  }
   res.json({ success: true, user: publicAccount(target) });
 });
 
@@ -2762,7 +2842,7 @@ app.get('/api/admin/users', (req, res) => {
   if (!isOpenChatOwner(me)) return res.status(403).json({ success: false, message: 'Owner access required.' });
   const db = loadDb(), archived = loadArchive();
   res.json({ success: true,
-    users: db.accounts.filter(a => !isOpenChatOwner(a)).map(a => ({ id: a.id, username: a.username, discriminator: a.discriminator, email: a.email || '', createdAt: a.createdAt, strikeLevel: Number(a.strikeLevel || 0), chatMutedUntil: Number(a.chatMutedUntil || 0), dmMutedUntil: Number(a.dmMutedUntil || 0), isAdmin: a.isAdmin === true, online: presence(a) !== 'offline', warnCount: warnCountOf(a), warnLevel: warnLevelOf(a), mutedUntil: muteUntilOf(a), lockedUntil: Number(a.accountLockedUntil || 0) })),
+    users: db.accounts.filter(a => !isOpenChatOwner(a)).map(a => ({ id: a.id, username: a.username, discriminator: a.discriminator, email: a.email || '', createdAt: a.createdAt, strikeLevel: Number(a.strikeLevel || 0), chatMutedUntil: Number(a.chatMutedUntil || 0), dmMutedUntil: Number(a.dmMutedUntil || 0), isAdmin: a.isAdmin === true, bugHunter: bugHunterLevel(a.id), online: presence(a) !== 'offline', warnCount: warnCountOf(a), warnLevel: warnLevelOf(a), mutedUntil: muteUntilOf(a), lockedUntil: Number(a.accountLockedUntil || 0) })),
     bannedUsers: archived.accounts.map(a => ({ id: a.id, username: a.username, discriminator: a.discriminator, email: isOpenChatOwner(a) ? '' : (a.email || ''), createdAt: a.createdAt, bannedAt: a.bannedAt, banReason: a.banReason || '' })),
     appeals: archived.appeals.filter(a => a.status === 'pending'),
     blockedUsernames: archived.blockedUsernames,
