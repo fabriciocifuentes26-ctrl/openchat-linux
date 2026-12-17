@@ -696,9 +696,36 @@ function maskEmail(email) {
   const [name, domain] = email.split('@');
   return `${name.slice(0, 1)}${'*'.repeat(Math.max(2, Math.min(8, name.length - 1)))}@${domain}`;
 }
+function emailConfigured() {
+  return !!(String(process.env.BREVO_API_KEY || '').trim() || process.env.OPENCHAT_GMAIL_APP_PASSWORD);
+}
+function verificationEmailHtml(code) {
+  const safeCode = String(code).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return `<!doctype html><html lang="en"><body style="margin:0;background:#0c1020;color:#edf0ff;font-family:Arial,Helvetica,sans-serif"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#0c1020;padding:36px 12px"><tr><td align="center"><table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:540px;background:#151a2b;border:1px solid #2a3150;border-radius:20px;overflow:hidden"><tr><td style="padding:28px 32px 22px;border-bottom:1px solid #2a3150"><div style="font-size:13px;letter-spacing:2px;font-weight:bold;color:#9eabff">OPENCHAT</div><h1 style="margin:16px 0 0;font-size:25px;line-height:1.25;color:#fff">Verify your email</h1></td></tr><tr><td style="padding:28px 32px 32px"><p style="margin:0 0 18px;color:#c8cde0;font-size:15px;line-height:1.65">Enter this one-time code in OpenChat to continue:</p><div style="padding:20px 12px;text-align:center;border-radius:14px;background:#202744;border:1px solid #38436f;color:#fff;font-size:34px;letter-spacing:10px;font-weight:bold">${safeCode}</div><p style="margin:18px 0 0;color:#aeb6cf;font-size:14px;line-height:1.65">This code expires in <strong style="color:#edf0ff">10 minutes</strong>. Do not share it with anyone.</p><p style="margin:18px 0 0;color:#8992ac;font-size:13px;line-height:1.6">If you did not request this code, you can ignore this email.</p></td></tr></table></td></tr></table></body></html>`;
+}
+async function sendVerificationEmailBrevo(email, code) {
+  const apiKey = String(process.env.BREVO_API_KEY || '').trim();
+  if (!apiKey) throw new Error('Email API key is not configured.');
+  const senderEmail = String(process.env.OPENCHAT_EMAIL_FROM || VERIFICATION_SENDER_EMAIL).trim();
+  const senderName = String(process.env.OPENCHAT_EMAIL_FROM_NAME || VERIFICATION_SENDER_NAME).trim();
+  const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': apiKey, 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      sender: { email: senderEmail, name: senderName },
+      to: [{ email }],
+      subject: `OpenChat Verification Code Is ${code}`,
+      htmlContent: verificationEmailHtml(code),
+      textContent: `Your OpenChat verification code is ${code}.\n\nIt expires in 10 minutes. If you did not request this code, you can ignore this email.\nDo not share this code with anyone.`,
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error(`Email API failed (${response.status}).`);
+}
 function sendVerificationEmail(email, code) {
+  if (String(process.env.BREVO_API_KEY || '').trim()) return sendVerificationEmailBrevo(email, code);
   return new Promise((resolve, reject) => {
-    if (!process.env.OPENCHAT_GMAIL_APP_PASSWORD) return reject(new Error('Verification email is not configured. Set OPENCHAT_GMAIL_APP_PASSWORD in .env.'));
+    if (!emailConfigured()) return reject(new Error('Verification email is not configured. Set BREVO_API_KEY or OPENCHAT_GMAIL_APP_PASSWORD.'));
     const bundledPython = path.join(__dirname, '.venv', 'Scripts', 'python.exe');
     const python = process.env.PYTHON || (process.platform === 'win32' && fs.existsSync(bundledPython) ? bundledPython : (process.platform === 'win32' ? 'python' : 'python3'));
     const script = path.join(__dirname, 'tools', 'send_verification_email.py');
@@ -838,7 +865,7 @@ app.post('/api/auth/register', registerRateLimit, async (req, res) => {
   // one, the account is created immediately.
   const email = String(req.body?.email || '').trim().toLowerCase();
   if (email && !validEmail(email)) return res.status(400).json({ success:false, message:'Enter a valid email address or leave it blank.' });
-  if (email && !process.env.OPENCHAT_GMAIL_APP_PASSWORD) return res.status(503).json({ success:false, message:'Email verification is not configured on this server. Leave the email blank to sign up without one.' });
+  if (email && !emailConfigured()) return res.status(503).json({ success:false, message:'Email verification is not configured on this server. Leave the email blank to sign up without one.' });
   const clean = String(username ?? '').trim();
   const nameErr = checkUsername(clean);
   if (nameErr) return res.status(400).json({ success: false, message: nameErr });
@@ -1141,7 +1168,7 @@ app.post('/api/auth/forgot', verificationRateLimit, async (req, res) => {
   const account = db.accounts.find(a => String(a.username || '').toLowerCase() === ident || String(a.email || '').toLowerCase() === ident);
   if (!account) return res.status(404).json({ success: false, message: 'No account found with that username or email.' });
   if (!account.email) return res.status(400).json({ success: false, message: 'This account has no email on it, so a reset code cannot be sent. Ask the owner for help.' });
-  if (!process.env.OPENCHAT_GMAIL_APP_PASSWORD) return res.status(503).json({ success: false, message: 'Email is not configured on this server, so password reset codes cannot be sent.' });
+  if (!emailConfigured()) return res.status(503).json({ success: false, message: 'Email is not configured on this server, so password reset codes cannot be sent.' });
   try {
     const challenge = await createEmailChallenge(account, String(account.email).trim().toLowerCase());
     res.json({ success: true, ...challenge });
@@ -4395,7 +4422,7 @@ if (mongoReady()) {
 app.listen(PORT, HOST, () => {
   console.log(`✅ OpenChat V2 serving on http://${HOST}:${PORT}`);
   console.log(`   accounts file: ${ACCOUNTS_FILE}`);
-  if (!process.env.OPENCHAT_GMAIL_APP_PASSWORD) console.warn('   Email verification is not configured; sign-in and registration will wait for OPENCHAT_GMAIL_APP_PASSWORD.');
+  if (!emailConfigured()) console.warn('   Email verification is not configured; sign-in and registration will wait for BREVO_API_KEY or OPENCHAT_GMAIL_APP_PASSWORD.');
   if (!process.env.OPENCHAT_OWNER_ID) console.warn('   SECURITY: using the repository provisioned owner ID; set OPENCHAT_OWNER_ID to override it on another install.');
 });
 
