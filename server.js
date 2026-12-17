@@ -9,6 +9,8 @@ import zlib from 'zlib';
 import {
   mongoConfigured, mongoReady, initMongoSync, restoreDataFiles,
   scheduleDataFileSync, uploadMissingDataFiles, flushMongoSync, closeMongoSync,
+  restoreBinaryFiles, uploadMissingBinaryFiles, scheduleBinaryFileSync,
+  deleteBinaryFile, flushBinarySync,
   queueEmailOutbox,
 } from './mongo-sync.js';
 
@@ -490,7 +492,9 @@ app.post('/api/giphy/send', giphySendRateLimit, express.json({ limit: '4kb' }), 
     if (!buf.length || buf.length > GIPHY_MAX_BYTES) return res.status(413).json({ success: false, message: 'That GIF is too large.' });
     if (!['GIF87a', 'GIF89a'].includes(buf.toString('ascii', 0, 6))) return res.status(502).json({ success: false, message: 'Giphy sent an invalid GIF.' });
     const attId = crypto.randomBytes(24).toString('hex');
-    fs.writeFileSync(path.join(ATTACHMENT_DIR, attId), buf, { mode: 0o600, flag: 'wx' });
+    const attFile = path.join(ATTACHMENT_DIR, attId);
+    fs.writeFileSync(attFile, buf, { mode: 0o600, flag: 'wx' });
+    scheduleBinaryFileSync(attFile);
     const name = `giphy-${gif.id}.gif`;
     rememberAttachment(attId, { name, type: 'image/gif', ownerId: me.id, createdAt: Date.now() });
     res.json({ success: true, attachment: { id: attId, name, size: buf.length, type: 'image/gif', url: attachmentUrl(attId, name, 'image/gif') } });
@@ -518,6 +522,7 @@ app.post('/api/attachments', (req, res, next) => {
     if (failed) { try { fs.unlinkSync(file); } catch {} return res.status(413).json({ success: false, message: 'Files must be 5 GB or smaller.' }); }
     const type = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 120);
     rememberAttachment(id, { name, type, ownerId: me.id, createdAt: Date.now() });
+    scheduleBinaryFileSync(file);
     res.json({ success: true, attachment: { id, name, size, type, url: attachmentUrl(id, name, type) } });
   });
   req.pipe(out);
@@ -563,6 +568,7 @@ app.delete('/api/attachments/:id', (req, res) => {
   if (!exists && !item) return res.status(404).json({ success: false, message: 'Attachment not found.' });
   if (!isAdminAccount(me) && (!item || item.ownerId !== me.id)) return res.status(403).json({ success: false, message: 'You can only delete your own attachments.' });
   try { if (exists) fs.unlinkSync(file); } catch {}
+  deleteBinaryFile(file);
   if (item) { delete meta[id]; try { writeJson(ATTACHMENT_META_FILE, meta); } catch {} }
   res.json({ success: true });
 });
@@ -1761,11 +1767,17 @@ app.post('/api/bughunter/reports', bugReportRateLimit, (req, res) => {
       const { format, buf } = decoded[i];
       const ext = format === 'jpeg' ? 'jpg' : format;
       const file = `${id}-${i}.${ext}`;
-      fs.writeFileSync(path.join(BUG_IMAGES_DIR, file), buf, { mode: 0o600, flag: 'wx' });
+      const fullPath = path.join(BUG_IMAGES_DIR, file);
+      fs.writeFileSync(fullPath, buf, { mode: 0o600, flag: 'wx' });
+      scheduleBinaryFileSync(fullPath);
       images.push({ file, type: `image/${format}`, name: `screenshot-${i + 1}.${ext}`, size: buf.length });
     }
   } catch {
-    for (const img of images) { try { fs.unlinkSync(path.join(BUG_IMAGES_DIR, img.file)); } catch {} }
+    for (const img of images) {
+      const fullPath = path.join(BUG_IMAGES_DIR, img.file);
+      try { fs.unlinkSync(fullPath); } catch {}
+      deleteBinaryFile(fullPath);
+    }
     return res.status(500).json({ success: false, message: 'Could not save the bug report images.' });
   }
   const report = {
@@ -4002,7 +4014,9 @@ const bearer = (req) => { const h = req.headers.authorization || ''; return h.st
 const avatarBase = (id) => id.replace(/[^a-zA-Z0-9_-]/g, '_');
 function removeAvatarFiles(id) {
   for (const ext of ['png', 'jpg', 'webp']) {
-    try { fs.unlinkSync(path.join(AVATAR_DIR, `${avatarBase(id)}.${ext}`)); } catch {}
+    const file = path.join(AVATAR_DIR, `${avatarBase(id)}.${ext}`);
+    try { fs.unlinkSync(file); } catch {}
+    deleteBinaryFile(file);
   }
 }
 
@@ -4095,6 +4109,7 @@ app.post('/api/account/avatar', avatarRateLimit, (req, res) => {
   } finally {
     try { if (fs.existsSync(avatarTemp)) fs.unlinkSync(avatarTemp); } catch {}
   }
+  scheduleBinaryFileSync(avatarFile);
   account.avatar = `/avatars/${avatarBase(account.id)}.${ext}?v=${Date.now()}`;
   saveDb(db);
   res.json({ success: true, user: publicAccount(account) });
@@ -4102,7 +4117,9 @@ app.post('/api/account/avatar', avatarRateLimit, (req, res) => {
 
 function removeBannerFiles(id) {
   for (const ext of ['png', 'jpg', 'webp']) {
-    try { fs.unlinkSync(path.join(AVATAR_DIR, `${avatarBase(id)}-banner.${ext}`)); } catch {}
+    const file = path.join(AVATAR_DIR, `${avatarBase(id)}-banner.${ext}`);
+    try { fs.unlinkSync(file); } catch {}
+    deleteBinaryFile(file);
   }
 }
 app.post('/api/account/banner', avatarRateLimit, (req, res) => {
@@ -4129,6 +4146,7 @@ app.post('/api/account/banner', avatarRateLimit, (req, res) => {
   const temp = `${file}.${process.pid}.${crypto.randomBytes(5).toString('hex')}.tmp`;
   try { fs.writeFileSync(temp, buf, { mode: 0o600, flag: 'wx' }); fs.renameSync(temp, file); }
   finally { try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch {} }
+  scheduleBinaryFileSync(file);
   account.bannerImage = `/avatars/${avatarBase(account.id)}-banner.${ext}?v=${Date.now()}`;
   saveDb(db);
   res.json({ success: true, user: publicAccount(account) });
@@ -4245,6 +4263,7 @@ app.post('/api/account/bots/:id/avatar', avatarRateLimit, (req, res) => {
     } finally {
       try { if (fs.existsSync(avatarTemp)) fs.unlinkSync(avatarTemp); } catch {}
     }
+    scheduleBinaryFileSync(avatarFile);
     bot.avatar = `/avatars/${avatarBase(bot.id)}.${avatar.ext}?v=${Date.now()}`;
   }
   saveBots(data);
@@ -4412,9 +4431,12 @@ app.use((err, req, res, _next) => {
 if (mongoConfigured()) {
   try {
     const syncDataFiles = [...SEED_DATA_FILES, 'attachments-meta.json', 'chat_owner_log.txt'];
-    if (await initMongoSync(path.dirname(ACCOUNTS_FILE), syncDataFiles)) {
+    const syncBinaryDirs = ['avatars', 'attachments', 'bug-report-images'];
+    if (await initMongoSync(path.dirname(ACCOUNTS_FILE), syncDataFiles, syncBinaryDirs)) {
       const restored = await restoreDataFiles();
       console.log(`   Restored ${restored} data file(s) from MongoDB.`);
+      const restoredFiles = await restoreBinaryFiles();
+      if (restoredFiles) console.log(`   Restored ${restoredFiles} uploaded file(s) from MongoDB.`);
     }
   } catch (err) {
     console.error(`   MongoDB unavailable; using local files only: ${err.message}`);
@@ -4427,6 +4449,9 @@ if (mongoReady()) {
     await flushMongoSync();
     const uploaded = await uploadMissingDataFiles();
     if (uploaded) console.log(`   Uploaded ${uploaded} data file(s) to MongoDB.`);
+    const uploadedFiles = await uploadMissingBinaryFiles();
+    if (uploadedFiles) console.log(`   Uploaded ${uploadedFiles} uploaded file(s) to MongoDB.`);
+    await flushBinarySync();
   } catch (err) {
     console.error(`   MongoDB initial sync failed: ${err.message}`);
   }

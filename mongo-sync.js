@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { MongoClient } from 'mongodb';
+import { MongoClient, GridFSBucket } from 'mongodb';
 
 // Render's free filesystem is ephemeral: every restart or deploy resets the
 // JSON data files. When MONGODB_URI is set, this module mirrors the JSON data
@@ -9,17 +9,24 @@ const COLLECTION = 'data_files';
 const JSON_EXT = '.json';
 const TEXT_EXT = '.txt';
 const MAX_TEXT_BYTES = 6 * 1024 * 1024;
+// Images and other uploaded files live in these folders. They are stored in
+// MongoDB GridFS so they survive Render restarts and deploys.
+const BINARY_BUCKET = 'assets';
 
 let dataDir = '';
 let allowedKeys = new Set();
+let binaryDirs = new Set();
 let client = null;
 let activeDb = null;
 let collection = null;
+let bucket = null;
 let connected = false;
 const pending = new Map();
 const active = new Map();
 const lastUploaded = new Map();
 const retryTimers = new Map();
+const binaryQueues = new Map();
+const binaryRetryTimers = new Map();
 
 function cleanError(err) {
   return String(err?.message || err || 'unknown error').replace(/\/\/[^@\s/]+@/g, '//<redacted>@');
@@ -75,9 +82,10 @@ export function mongoReady() {
   return connected && !!collection;
 }
 
-export async function initMongoSync(dir, dataFileNames = []) {
+export async function initMongoSync(dir, dataFileNames = [], binaryDirectoryNames = []) {
   dataDir = dir;
   allowedKeys = new Set(dataFileNames);
+  binaryDirs = new Set(binaryDirectoryNames);
   const uri = String(process.env.MONGODB_URI || '').trim();
   if (!uri) return false;
   const dbName = String(process.env.MONGODB_DB || 'openchat').trim() || 'openchat';
@@ -93,12 +101,203 @@ export async function initMongoSync(dir, dataFileNames = []) {
     client = nextClient;
     activeDb = nextDb;
     collection = nextCollection;
+    bucket = new GridFSBucket(nextDb, { bucketName: BINARY_BUCKET });
     connected = true;
     console.log(`   MongoDB sync connected (database: ${dbName}).`);
     return true;
   } catch (err) {
     try { await nextClient.close(); } catch {}
     throw new Error(cleanError(err));
+  }
+}
+
+export function mongoBinaryReady() {
+  return connected && !!bucket;
+}
+
+function validBinaryKey(key) {
+  if (typeof key !== 'string') return false;
+  const parts = key.split('/');
+  if (parts.length !== 2) return false;
+  if (!binaryDirs.has(parts[0])) return false;
+  const name = parts[1];
+  return !!name && name !== '.' && name !== '..' && !name.includes('\\');
+}
+
+function binaryKeyFor(file) {
+  if (!dataDir || !file) return null;
+  const rel = path.relative(dataDir, file);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+  const key = rel.split(path.sep).join('/');
+  if (!validBinaryKey(key)) return null;
+  const name = key.split('/')[1];
+  if (name.startsWith('.') || name.endsWith('.tmp')) return null;
+  return key;
+}
+
+async function deleteBucketFilesByName(name) {
+  const files = await bucket.find({ filename: name }).toArray();
+  for (const f of files) {
+    try { await bucket.delete(f._id); } catch {}
+  }
+}
+
+async function uploadBinaryKey(key, file) {
+  await deleteBucketFilesByName(key);
+  await new Promise((resolve, reject) => {
+    const src = fs.createReadStream(file);
+    const dst = bucket.openUploadStream(key);
+    let done = false;
+    const fail = (err) => {
+      if (done) return;
+      done = true;
+      src.destroy();
+      try { dst.abort(); } catch {}
+      reject(err);
+    };
+    src.on('error', fail);
+    dst.on('error', fail);
+    dst.on('finish', () => { if (!done) { done = true; resolve(); } });
+    src.pipe(dst);
+  });
+}
+
+function runBinaryTask(key, task) {
+  const prev = binaryQueues.get(key) || Promise.resolve();
+  const next = prev.catch(() => {}).then(task);
+  binaryQueues.set(key, next);
+  next.catch(() => {}).finally(() => {
+    if (binaryQueues.get(key) === next) binaryQueues.delete(key);
+  });
+  return next;
+}
+
+function scheduleBinaryRetry(key) {
+  if (binaryRetryTimers.has(key)) return;
+  const timer = setTimeout(() => {
+    binaryRetryTimers.delete(key);
+    if (!mongoBinaryReady() || !validBinaryKey(key)) return;
+    runBinaryTask(key, () => doBinaryUpload(key)).catch(() => {});
+  }, 5000);
+  timer.unref?.();
+  binaryRetryTimers.set(key, timer);
+}
+
+async function doBinaryUpload(key) {
+  if (!mongoBinaryReady()) return;
+  const file = path.join(dataDir, ...key.split('/'));
+  if (!fs.existsSync(file)) return;
+  try {
+    await uploadBinaryKey(key, file);
+  } catch (err) {
+    console.error(`   MongoDB file save failed for ${key}: ${cleanError(err)}`);
+    scheduleBinaryRetry(key);
+    throw err;
+  }
+}
+
+// Called after an avatar, banner, attachment or bug image is written to disk.
+export function scheduleBinaryFileSync(file) {
+  if (!mongoBinaryReady()) return null;
+  const key = binaryKeyFor(file);
+  if (!key) return null;
+  if (binaryRetryTimers.has(key)) {
+    clearTimeout(binaryRetryTimers.get(key));
+    binaryRetryTimers.delete(key);
+  }
+  return runBinaryTask(key, () => doBinaryUpload(key));
+}
+
+export function deleteBinaryFile(file) {
+  if (!mongoBinaryReady()) return null;
+  const key = binaryKeyFor(file);
+  if (!key) return null;
+  if (binaryRetryTimers.has(key)) {
+    clearTimeout(binaryRetryTimers.get(key));
+    binaryRetryTimers.delete(key);
+  }
+  return runBinaryTask(key, async () => {
+    try { await deleteBucketFilesByName(key); }
+    catch (err) { console.error(`   MongoDB file delete failed for ${key}: ${cleanError(err)}`); }
+  });
+}
+
+export async function restoreBinaryFiles() {
+  if (!mongoBinaryReady()) return 0;
+  const files = await bucket.find({}).toArray();
+  const latest = new Map();
+  for (const f of files) {
+    const key = String(f.filename || '');
+    if (!validBinaryKey(key)) continue;
+    const prev = latest.get(key);
+    if (!prev || (f.uploadDate && prev.uploadDate && f.uploadDate > prev.uploadDate)) latest.set(key, f);
+  }
+  let count = 0;
+  for (const [key, f] of latest) {
+    const target = path.join(dataDir, ...key.split('/'));
+    if (fs.existsSync(target)) continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    const temp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.restore.tmp`);
+    try {
+      await new Promise((resolve, reject) => {
+        const src = bucket.openDownloadStream(f._id);
+        const dst = fs.createWriteStream(temp, { mode: 0o600, flags: 'wx' });
+        let done = false;
+        const fail = (err) => {
+          if (done) return;
+          done = true;
+          src.destroy();
+          dst.destroy();
+          reject(err);
+        };
+        src.on('error', fail);
+        dst.on('error', fail);
+        dst.on('finish', () => { if (!done) { done = true; resolve(); } });
+        src.pipe(dst);
+      });
+      fs.renameSync(temp, target);
+      count++;
+    } catch (err) {
+      try { if (fs.existsSync(temp)) fs.unlinkSync(temp); } catch {}
+      console.error(`   MongoDB restore failed for ${key}: ${cleanError(err)}`);
+    }
+  }
+  return count;
+}
+
+export async function uploadMissingBinaryFiles() {
+  if (!mongoBinaryReady()) return 0;
+  const docs = await bucket.find({}, { projection: { filename: 1 } }).toArray();
+  const existing = new Set(docs.map((f) => String(f.filename || '')));
+  let count = 0;
+  for (const dirName of binaryDirs) {
+    const dir = path.join(dataDir, dirName);
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      const key = `${dirName}/${entry.name}`;
+      if (!validBinaryKey(key) || existing.has(key)) continue;
+      if (entry.name.startsWith('.') || entry.name.endsWith('.tmp')) continue;
+      try {
+        await uploadBinaryKey(key, path.join(dir, entry.name));
+        existing.add(key);
+        count++;
+      } catch (err) {
+        console.error(`   MongoDB file upload failed for ${key}: ${cleanError(err)}`);
+      }
+    }
+  }
+  return count;
+}
+
+export async function flushBinarySync() {
+  for (const timer of binaryRetryTimers.values()) clearTimeout(timer);
+  binaryRetryTimers.clear();
+  for (let i = 0; i < 5; i++) {
+    const tasks = [...binaryQueues.values()];
+    if (!tasks.length) break;
+    for (const task of tasks) { try { await task; } catch {} }
   }
 }
 
@@ -221,10 +420,12 @@ export async function closeMongoSync() {
   for (const timer of retryTimers.values()) clearTimeout(timer);
   retryTimers.clear();
   await flushMongoSync();
+  await flushBinarySync();
   const oldClient = client;
   client = null;
   activeDb = null;
   collection = null;
+  bucket = null;
   connected = false;
   if (oldClient) {
     try { await oldClient.close(); } catch {}
