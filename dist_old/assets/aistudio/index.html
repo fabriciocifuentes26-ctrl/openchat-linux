@@ -3967,7 +3967,6 @@ function poll() {
   }
   if (S.view === 'server' || S.view === 'dm') loadMessages(false);
   if (S.tick % 2 === 0) { loadFriends(); loadMembers(); loadDmRequests(); }
-  if (S.tick % 6 === 0) { loadChannels(); loadGroups(); }
   if (S.tick % 4 === 0) loadMyServers();
   if (S.tick % 24 === 0) loadServerConfig();
   loadNotifications();

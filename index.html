@@ -1740,7 +1740,6 @@ function poll() {
   S.tick++;
   if (S.view !== 'friends') loadMessages(false);
   if (S.tick % 2 === 0) { loadFriends(); loadMembers(); }
-  if (S.tick % 6 === 0) { loadChannels(); loadGroups(); }
   if (S.tick % 24 === 0) loadServerConfig();
   loadNotifications();
 }
