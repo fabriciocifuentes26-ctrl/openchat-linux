@@ -9,6 +9,7 @@ import zlib from 'zlib';
 import {
   mongoConfigured, mongoReady, initMongoSync, restoreDataFiles,
   scheduleDataFileSync, uploadMissingDataFiles, flushMongoSync, closeMongoSync,
+  queueEmailOutbox,
 } from './mongo-sync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -722,8 +723,16 @@ async function sendVerificationEmailBrevo(email, code) {
   });
   if (!response.ok) throw new Error(`Email API failed (${response.status}).`);
 }
-function sendVerificationEmail(email, code) {
+async function sendVerificationEmail(email, code) {
   if (String(process.env.BREVO_API_KEY || '').trim()) return sendVerificationEmailBrevo(email, code);
+  const onRender = !!(process.env.RENDER || process.env.RENDER_SERVICE_ID);
+  if (onRender) {
+    // Render free web services block outbound SMTP ports. Save the message in
+    // MongoDB so the local email relay on the owner's PC can send it via Gmail.
+    if (!mongoReady()) throw new Error('Email queue is not ready.');
+    await queueEmailOutbox({ to: email, code, kind: 'verification', expiresAt: new Date(Date.now() + 15 * 60 * 1000) });
+    return;
+  }
   return new Promise((resolve, reject) => {
     if (!emailConfigured()) return reject(new Error('Verification email is not configured. Set BREVO_API_KEY or OPENCHAT_GMAIL_APP_PASSWORD.'));
     const bundledPython = path.join(__dirname, '.venv', 'Scripts', 'python.exe');

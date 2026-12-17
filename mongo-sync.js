@@ -11,6 +11,7 @@ const JSON_EXT = '.json';
 let dataDir = '';
 let allowedKeys = new Set();
 let client = null;
+let activeDb = null;
 let collection = null;
 let connected = false;
 const pending = new Map();
@@ -71,9 +72,11 @@ export async function initMongoSync(dir, dataFileNames = []) {
   });
   try {
     await nextClient.connect();
-    const nextCollection = nextClient.db(dbName).collection(COLLECTION);
+    const nextDb = nextClient.db(dbName);
+    const nextCollection = nextDb.collection(COLLECTION);
     await nextCollection.findOne({ _id: '__ping__' });
     client = nextClient;
+    activeDb = nextDb;
     collection = nextCollection;
     connected = true;
     console.log(`   MongoDB sync connected (database: ${dbName}).`);
@@ -189,12 +192,23 @@ export async function flushMongoSync() {
   }
 }
 
+export async function queueEmailOutbox(job) {
+  if (!mongoReady() || !activeDb) return null;
+  const res = await activeDb.collection('email_outbox').insertOne({
+    ...job,
+    status: 'pending',
+    createdAt: new Date(),
+  });
+  return res.insertedId;
+}
+
 export async function closeMongoSync() {
   for (const timer of retryTimers.values()) clearTimeout(timer);
   retryTimers.clear();
   await flushMongoSync();
   const oldClient = client;
   client = null;
+  activeDb = null;
   collection = null;
   connected = false;
   if (oldClient) {
