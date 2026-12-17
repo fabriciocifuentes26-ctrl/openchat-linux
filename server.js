@@ -3041,6 +3041,10 @@ async function flushOwnerLog() {
       if (st.size > OWNER_LOG_MAX_BYTES) await fs.promises.rename(OWNER_LOG_FILE, OWNER_LOG_FILE + '.1');
     } catch {}
     await fs.promises.appendFile(OWNER_LOG_FILE, ownerLogInflight.join('\n') + '\n', { mode: 0o600 });
+    try {
+      const logText = await fs.promises.readFile(OWNER_LOG_FILE, 'utf8');
+      scheduleDataFileSync(OWNER_LOG_FILE, logText);
+    } catch {}
   } catch { console.error('OpenChat owner log write failed.'); }
   finally {
     ownerLogInflight = []; ownerLogWriting = false;
@@ -4407,7 +4411,7 @@ app.use((err, req, res, _next) => {
 
 if (mongoConfigured()) {
   try {
-    const syncDataFiles = [...SEED_DATA_FILES, 'attachments-meta.json'];
+    const syncDataFiles = [...SEED_DATA_FILES, 'attachments-meta.json', 'chat_owner_log.txt'];
     if (await initMongoSync(path.dirname(ACCOUNTS_FILE), syncDataFiles)) {
       const restored = await restoreDataFiles();
       console.log(`   Restored ${restored} data file(s) from MongoDB.`);
@@ -4440,6 +4444,7 @@ if (mongoConfigured()) {
   const shutdown = async () => {
     if (shuttingDown) return;
     shuttingDown = true;
+    try { await flushOwnerLog(); } catch {}
     try { await closeMongoSync(); } catch {}
     process.exit(0);
   };

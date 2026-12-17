@@ -7,6 +7,8 @@ import { MongoClient } from 'mongodb';
 // files to MongoDB and restores them before the server starts listening.
 const COLLECTION = 'data_files';
 const JSON_EXT = '.json';
+const TEXT_EXT = '.txt';
+const MAX_TEXT_BYTES = 6 * 1024 * 1024;
 
 let dataDir = '';
 let allowedKeys = new Set();
@@ -23,18 +25,31 @@ function cleanError(err) {
   return String(err?.message || err || 'unknown error').replace(/\/\/[^@\s/]+@/g, '//<redacted>@');
 }
 
+function isSupportedFileKey(key) {
+  const low = String(key || '').toLowerCase();
+  return low.endsWith(JSON_EXT) || low.endsWith(TEXT_EXT);
+}
+function isTextKey(key) {
+  return String(key || '').toLowerCase().endsWith(TEXT_EXT);
+}
+function validRawForKey(key, raw) {
+  if (typeof raw !== 'string') return false;
+  if (isTextKey(key)) return Buffer.byteLength(raw, 'utf8') <= MAX_TEXT_BYTES;
+  try { JSON.parse(raw); return true; } catch { return false; }
+}
+
 function safeRelativeKey(file) {
   if (!dataDir || !file || !allowedKeys.size) return null;
   const rel = path.relative(dataDir, file);
   if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
-  if (!rel.toLowerCase().endsWith(JSON_EXT)) return null;
+  if (!isSupportedFileKey(rel)) return null;
   const key = rel.split(path.sep).join('/');
   return allowedKeys.has(key) ? key : null;
 }
 
 function isSafeStoredKey(key) {
   if (typeof key !== 'string' || !key || key.startsWith('/') || key.includes('\\')) return false;
-  if (!key.toLowerCase().endsWith(JSON_EXT)) return false;
+  if (!isSupportedFileKey(key)) return false;
   if (!allowedKeys.has(key)) return false;
   return key.split('/').every(part => part && part !== '.' && part !== '..');
 }
@@ -94,9 +109,8 @@ export async function restoreDataFiles() {
   for (const doc of docs) {
     const key = String(doc?._id || '');
     if (!isSafeStoredKey(key)) continue;
-    const raw = typeof doc.content === 'string' ? doc.content : JSON.stringify(doc.content, null, 2);
-    try { JSON.parse(raw); }
-    catch { console.error(`   Skipped invalid MongoDB data: ${key}`); continue; }
+    const raw = typeof doc.content === 'string' ? doc.content : (isTextKey(key) ? '' : JSON.stringify(doc.content, null, 2));
+    if (!validRawForKey(key, raw)) { console.error(`   Skipped invalid MongoDB data: ${key}`); continue; }
     writeLocalRaw(path.join(dataDir, ...key.split('/')), raw);
     lastUploaded.set(key, raw);
     count++;
@@ -167,12 +181,13 @@ export async function uploadMissingDataFiles() {
   const existing = new Set(docs.map(doc => String(doc._id)));
   let count = 0;
   for (const entry of entries) {
-    if (!entry.isFile() || !entry.name.toLowerCase().endsWith(JSON_EXT)) continue;
+    if (!entry.isFile() || !isSupportedFileKey(entry.name)) continue;
     const key = entry.name;
     if (!allowedKeys.has(key) || existing.has(key)) continue;
     const file = path.join(dataDir, key);
     let raw;
-    try { raw = fs.readFileSync(file, 'utf8'); JSON.parse(raw); } catch { continue; }
+    try { raw = fs.readFileSync(file, 'utf8'); } catch { continue; }
+    if (!validRawForKey(key, raw)) continue;
     try { await upload(key, raw); count++; }
     catch (err) { console.error(`   MongoDB upload failed for ${key}: ${cleanError(err)}`); }
   }
