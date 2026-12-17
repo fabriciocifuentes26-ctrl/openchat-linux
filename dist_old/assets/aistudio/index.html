@@ -1855,13 +1855,76 @@ function openApp() {
   }
   authScreen('login');
 }
+/* Desktop download targets (GitHub Release). The landing page picks the right
+   one for the visitor's operating system and Linux CPU architecture. */
+const DESKTOP_DOWNLOADS = {
+  tag: 'v45.2026.2',
+  base: 'https://github.com/fabriciocifuentes26-ctrl/openchat-linux/releases/download/',
+  windows: '/download/openchat.exe',
+  mac: 'OpenChat-macOS-x64.dmg',
+  macArm: 'OpenChat-macOS-arm64.dmg',
+  macX64: 'OpenChat-macOS-x64.dmg',
+  linux: { x64: 'OpenChat-Linux-x86_64.AppImage', arm64: 'OpenChat-Linux-arm64.AppImage' },
+};
+function desktopReleaseUrl(file) { return DESKTOP_DOWNLOADS.base + DESKTOP_DOWNLOADS.tag + '/' + file; }
+function detectDesktopTarget() {
+  const uad = navigator.userAgentData || null;
+  const ua = navigator.userAgent || '';
+  const plat = String((uad && uad.platform) || navigator.platform || '');
+  if (/mac/i.test(plat) || /Mac OS X|Macintosh/i.test(ua)) return { os: 'mac', arch: detectMacArch(), label: '⬇ Download for macOS' };
+  if (/android/i.test(ua)) return { os: 'other', label: '⬇ Download for Windows' };
+  if (/linux|x11/i.test(plat) || /Linux|X11/i.test(ua)) {
+    const sig = ua + ' ' + plat;
+    let arch = 'x64';
+    if (/aarch64|arm64|armv8/i.test(sig)) arch = 'arm64';
+    else if (/armv7|armv6|armhf|\barm\b/i.test(sig)) arch = 'arm64';
+    return { os: 'linux', arch, label: arch === 'arm64' ? '⬇ Download for Linux (ARM64)' : '⬇ Download for Linux (x64)' };
+  }
+  return { os: 'windows', label: '⬇ Download for Windows' };
+}
+function detectMacArch() {
+  const ua = navigator.userAgent || '';
+  if (/arm64|aarch64/i.test(ua)) return 'arm64';
+  try {
+    const c = document.createElement('canvas');
+    const gl = c.getContext('webgl') || c.getContext('experimental-webgl');
+    if (gl) {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const r = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER) || '');
+      if (/Apple\s*(M\d|GPU)/i.test(r)) return 'arm64';
+    }
+  } catch {}
+  return 'x64';
+}
+function applyPlatformDownloads(target) {
+  const t = target || detectDesktopTarget();
+  let href = DESKTOP_DOWNLOADS.windows;
+  if (t.os === 'mac') href = desktopReleaseUrl(t.arch === 'arm64' ? DESKTOP_DOWNLOADS.macArm : DESKTOP_DOWNLOADS.macX64);
+  else if (t.os === 'linux') href = desktopReleaseUrl(DESKTOP_DOWNLOADS.linux[t.arch === 'arm64' ? 'arm64' : 'x64']);
+  document.querySelectorAll('[data-lp-dl]').forEach(a => {
+    a.href = href;
+    if (a.hasAttribute('data-lp-dl-label')) a.textContent = t.label;
+    a.title = t.os === 'mac' ? 'Download for macOS' : (t.os === 'linux' ? 'Download for Linux ' + (t.arch === 'arm64' ? 'ARM64' : 'x64') : 'Download for Windows');
+  });
+  // Refine the Linux architecture when the browser exposes it (Chromium).
+  if (t.os === 'linux' && uadHasArch()) {
+    navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness']).then(v => {
+      const a = String(v.architecture || '').toLowerCase();
+      const arch = a === 'arm' ? 'arm64' : 'x64';
+      if (arch !== t.arch) applyPlatformDownloads({ os: 'linux', arch, label: arch === 'arm64' ? '⬇ Download for Linux (ARM64)' : '⬇ Download for Linux (x64)' });
+    }).catch(() => {});
+  }
+}
+function uadHasArch() {
+  return !!(navigator.userAgentData && typeof navigator.userAgentData.getHighEntropyValues === 'function');
+}
 function landingPage() {
   document.body.classList.remove('ban-page-active');
   $('#root').innerHTML = `<div class="lp">
     <nav class="lp-nav">
       <a class="lp-logo" href="#"><span class="lgo">O</span>OpenChat</a>
       <div class="lp-links">
-        <a href="/download/openchat.exe">Download</a><a href="#lp-discover">Discover</a><a href="#lp-features">Features</a><a href="#lp-safety">Safety</a><a href="#lp-bots">Bots</a><a href="#lp-support">Support</a>
+        <a href="/download/openchat.exe" data-lp-dl>Download</a><a href="#lp-discover">Discover</a><a href="#lp-features">Features</a><a href="#lp-safety">Safety</a><a href="#lp-bots">Bots</a><a href="#lp-support">Support</a>
       </div>
       <button class="lp-open" id="lpOpenTop" type="button">Open OpenChat</button>
     </nav>
@@ -1870,7 +1933,7 @@ function landingPage() {
         <h1>Group chat that’s all fun &amp; games</h1>
         <p>OpenChat is great for playing games and chilling with friends, or even building a worldwide community. Customize your own space to talk, play, and hang out.</p>
         <div class="lp-cta">
-          <a class="lp-btn white" href="/download/openchat.exe">⬇ Download for Windows</a>
+          <a class="lp-btn white" href="/download/openchat.exe" data-lp-dl data-lp-dl-label>⬇ Download for Windows</a>
           <button class="lp-btn blurple" id="lpOpenHero" type="button">Open OpenChat in your browser</button>
           <button class="lp-btn ghost" id="lpTour" type="button">Take the tour →</button>
           <button class="lp-btn ghost" id="lpLocal" type="button" title="Chat in the main server only — no other servers, friends or DMs">Sign in as “local” user (not recommended)</button>
@@ -1912,16 +1975,16 @@ function landingPage() {
     </section>
     <section class="lp-sec" id="lp-download" style="text-align:center">
       <h2>Download OpenChat</h2>
-      <p style="margin:0 auto">Get the native Windows desktop app — tasks, rings, ticks and all — or just open it in your browser. No install needed for the browser.</p>
+      <p style="margin:0 auto">Get the native desktop app for Windows, macOS or Linux — tasks, rings, ticks and all — or just open it in your browser. No install needed for the browser.</p>
       <div class="lp-cta" style="justify-content:center;margin-top:26px">
-        <a class="lp-btn white" href="/download/openchat.exe">⬇ Download for Windows</a>
+        <a class="lp-btn white" href="/download/openchat.exe" data-lp-dl data-lp-dl-label>⬇ Download for Windows</a>
         <button class="lp-btn blurple" id="lpOpenBot" type="button">Open OpenChat in your browser</button>
       </div>
     </section>
     <footer class="lp-foot" id="lp-support">
       <div class="lp-foot-in">
         <div><a class="lp-logo" href="#" style="margin-bottom:14px"><span class="lgo">O</span>OpenChat</a><p style="color:#9aa7e8;font-size:14px;line-height:1.5;max-width:260px">Friends and servers, simply. Chat, hang out and build your community.</p></div>
-        <div><h5>Product</h5><a href="/download/openchat.exe">Download</a><a href="#lp-features">Features</a><a href="#lp-discover">Discover</a><a href="#lp-bots">Bots</a></div>
+        <div><h5>Product</h5><a href="/download/openchat.exe" data-lp-dl>Download</a><a href="#lp-features">Features</a><a href="#lp-discover">Discover</a><a href="#lp-bots">Bots</a></div>
         <div><h5>Community</h5><a href="#lp-discover">Servers</a><a href="#lp-discover">People</a><a href="#lp-discover">Group DMs</a><a href="#lp-safety">Safety</a></div>
         <div><h5>Resources</h5><a href="#lp-safety">Moderation</a><a href="#lp-bots">Bot secrets</a><a href="#lp-download">Desktop app</a><a href="#lp-features">Tour</a></div>
         <div><h5>Company</h5><a href="/terms">Terms of Service</a><a href="/privacy">Privacy Policy</a><a href="#lp-support">Contact the owner</a></div>
@@ -1931,6 +1994,7 @@ function landingPage() {
     <button class="lp-topbtn" id="lpTopBtn" type="button" title="Back to top" hidden>↑</button>
   </div>`;
   for (const id of ['lpOpenTop', 'lpOpenHero', 'lpOpenMid', 'lpOpenBot']) { const b = document.getElementById(id); if (b) b.onclick = openApp; }
+  applyPlatformDownloads();
   const tour = document.getElementById('lpTour'); if (tour) tour.onclick = () => startTour('landing');
   const lpLocal = document.getElementById('lpLocal');
   if (lpLocal) lpLocal.onclick = async () => {
