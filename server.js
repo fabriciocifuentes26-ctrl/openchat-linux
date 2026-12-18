@@ -6,6 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { execFile, spawn } from 'child_process';
 import zlib from 'zlib';
+import QRCode from 'qrcode';
 import {
   mongoConfigured, mongoReady, initMongoSync, restoreDataFiles,
   scheduleDataFileSync, uploadMissingDataFiles, flushMongoSync, closeMongoSync,
@@ -298,6 +299,8 @@ function publicAccount(a) {
     displayName: a.displayName || '',
     status: STATUSES.includes(a.status) ? a.status : 'online',
     customStatus: a.customStatus || '',
+    playingGame: a.playingGame || null,
+    customGames: Array.isArray(a.customGames) ? a.customGames : [],
     hasPassword: !!a.passwordHash,
     isOwner: isOpenChatOwner(a),
     isAdmin: a.isAdmin === true && !isOpenChatOwner(a),
@@ -1441,7 +1444,7 @@ function cardOf(a) {
   return {
     id: a.id, username: a.username, discriminator: a.discriminator, avatar: avatarOf(a),
     avatarOutline: a.avatarOutline || 'none', profileEffect: profileEffectOf(a),
-    banner: a.banner || null, bannerImage: bannerImageOf(a), displayName: a.displayName || '', bio: a.bio || '', customStatus: a.customStatus || '',
+    banner: a.banner || null, bannerImage: bannerImageOf(a), displayName: a.displayName || '', bio: a.bio || '', customStatus: a.customStatus || '', playingGame: a.playingGame || null,
     createdAt: a.createdAt, status, online: status !== 'offline', isOwner: isOpenChatOwner(a),
     isAdmin: a.isAdmin === true && !isOpenChatOwner(a), adminSince: a.adminSince || null,
     bugHunter: bugHunterLevel(a.id),
@@ -4369,6 +4372,174 @@ app.post('/api/account/delete', accountDeleteRateLimit, (req, res) => {
   removeAccountFromServers(account.id);
   lastSeen.delete(account.id);
   res.json({ success: true });
+});
+
+// ---------- game activity ----------
+const POPULAR_GAMES = [
+  'Minecraft', 'Fortnite', 'Roblox', 'Valorant', 'League of Legends', 'Counter-Strike 2', 'Apex Legends',
+  'Call of Duty: Warzone', 'Overwatch 2', 'Grand Theft Auto V', 'Genshin Impact', 'Rocket League', 'Dota 2',
+  'Among Us', 'Terraria', 'Elden Ring', 'The Witcher 3', 'Cyberpunk 2077', 'Red Dead Redemption 2',
+  "Baldur's Gate 3", 'Stardew Valley', 'Fall Guys', 'Rainbow Six Siege', 'PUBG: Battlegrounds', 'Hollow Knight',
+  'Lethal Company', 'Palworld', 'EA Sports FC 25', 'Brawl Stars', 'Helldivers 2',
+];
+const GAME_NAME_MAX = 40;
+const GAME_CUSTOM_MAX = 20;
+const GAME_MAX_AGE = 12 * 60 * 60 * 1000;
+const customGamesOf = (a) => Array.isArray(a.customGames) ? a.customGames.filter((g) => typeof g === 'string') : [];
+function cleanGameName(raw) {
+  const name = String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, '').replace(/\s+/g, ' ').trim();
+  if (!name || name.length > GAME_NAME_MAX) return { error: `A game name must be 1-${GAME_NAME_MAX} characters.` };
+  return { name };
+}
+function gamesPayload(account) {
+  const playing = account.playingGame && Date.now() - Number(account.playingSince || 0) <= GAME_MAX_AGE
+    ? account.playingGame : null;
+  return { success: true, presets: POPULAR_GAMES, mine: customGamesOf(account), playing, max_custom: GAME_CUSTOM_MAX };
+}
+app.get('/api/games', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  res.json(gamesPayload(ctx.account));
+});
+app.post('/api/games/custom', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const { db, account } = ctx;
+  const cleaned = cleanGameName(req.body?.name);
+  if (cleaned.error) return res.status(400).json({ success: false, message: cleaned.error });
+  const mine = customGamesOf(account);
+  const known = new Set([...POPULAR_GAMES, ...mine].map((g) => g.toLowerCase()));
+  if (!known.has(cleaned.name.toLowerCase())) {
+    if (mine.length >= GAME_CUSTOM_MAX) return res.status(400).json({ success: false, message: `You can add up to ${GAME_CUSTOM_MAX} games of your own.` });
+    account.customGames = [...mine, cleaned.name];
+    saveDb(db);
+  }
+  res.json(gamesPayload(account));
+});
+app.post('/api/games/custom/remove', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const { db, account } = ctx;
+  const wanted = String(req.body?.name ?? '').trim().toLowerCase();
+  const mine = customGamesOf(account);
+  const kept = mine.filter((g) => g.toLowerCase() !== wanted);
+  if (kept.length !== mine.length) {
+    account.customGames = kept;
+    const removedName = mine.find((g) => g.toLowerCase() === wanted);
+    if (removedName && String(account.playingGame || '').toLowerCase() === wanted
+        && !POPULAR_GAMES.some((g) => g.toLowerCase() === wanted)) {
+      account.playingGame = null;
+      account.playingSince = null;
+    }
+    saveDb(db);
+  }
+  res.json(gamesPayload(account));
+});
+app.post('/api/games/play', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const { db, account } = ctx;
+  const raw = req.body?.name;
+  if (raw === null || raw === undefined || String(raw).trim() === '') {
+    account.playingGame = null;
+    account.playingSince = null;
+    saveDb(db);
+    return res.json(gamesPayload(account));
+  }
+  const wanted = String(raw).trim().toLowerCase();
+  const match = [...POPULAR_GAMES, ...customGamesOf(account)].find((g) => g.toLowerCase() === wanted);
+  if (!match) return res.status(400).json({ success: false, message: 'Pick a game from the list, or add it first.' });
+  account.playingGame = match;
+  account.playingSince = Date.now();
+  saveDb(db);
+  res.json(gamesPayload(account));
+});
+
+// ---------- login on my phone (one-time QR code) ----------
+const QR_LOGIN_TTL = 120 * 1000;
+const QR_LOGINS = new Map();
+const QR_LOGIN_CODE_RE = /^[A-Za-z0-9_-]{16,64}$/;
+function qrEntry(code) {
+  if (!QR_LOGIN_CODE_RE.test(String(code || ''))) return null;
+  const entry = QR_LOGINS.get(code);
+  if (!entry) return null;
+  if (entry.expires <= Date.now() && !['approved', 'denied', 'expired'].includes(entry.state)) entry.state = 'expired';
+  return entry;
+}
+function qrPurge() {
+  const cutoff = Date.now() - 5 * 60 * 1000;
+  for (const [code, entry] of QR_LOGINS) if (entry.expires < cutoff) QR_LOGINS.delete(code);
+}
+function publicOrigin(req) {
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim() || 'https';
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'localhost').split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+app.post('/api/qr-login/create', asyncHandler(async (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const { account } = ctx;
+  qrPurge();
+  for (const [oldCode, old] of QR_LOGINS) if (old.accountId === account.id) QR_LOGINS.delete(oldCode);
+  const code = crypto.randomBytes(24).toString('base64url');
+  QR_LOGINS.set(code, { accountId: account.id, expires: Date.now() + QR_LOGIN_TTL, state: 'waiting', pollHash: null, device: '' });
+  const loginUrl = `${publicOrigin(req)}/phone-login?code=${encodeURIComponent(code)}`;
+  const qr = await QRCode.toDataURL(loginUrl, { width: 260, margin: 1, errorCorrectionLevel: 'M', color: { dark: '#111111', light: '#ffffff' } });
+  res.json({ success: true, code, qr, expires_in: Math.floor(QR_LOGIN_TTL / 1000) });
+}));
+app.get('/api/qr-login/:code/status', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const entry = qrEntry(req.params.code);
+  if (!entry || entry.accountId !== ctx.account.id) return res.status(410).json({ success: false, state: 'expired', message: 'This login code has expired.' });
+  res.json({ success: true, state: entry.state, device: entry.device || '', expires_in: Math.max(0, Math.floor((entry.expires - Date.now()) / 1000)) });
+});
+app.delete('/api/qr-login/:code', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const entry = qrEntry(req.params.code);
+  if (entry && entry.accountId === ctx.account.id) QR_LOGINS.delete(req.params.code);
+  res.json({ success: true });
+});
+app.post('/api/qr-login/:code/scan', (req, res) => {
+  const entry = qrEntry(req.params.code);
+  if (!entry) return res.status(410).json({ success: false, message: 'This QR code has expired. Make a new one on your other device.' });
+  if (entry.state === 'expired' || entry.expires <= Date.now()) return res.status(410).json({ success: false, message: 'This QR code has expired. Make a new one on your other device.' });
+  if (entry.state !== 'waiting') return res.status(409).json({ success: false, message: 'This QR code was already used.' });
+  const poll = crypto.randomBytes(24).toString('base64url');
+  entry.pollHash = hashSessionToken(poll);
+  entry.state = 'scanned';
+  entry.device = String(req.headers['user-agent'] || '').slice(0, 200);
+  res.json({ success: true, poll, expires_in: Math.max(1, Math.floor((entry.expires - Date.now()) / 1000)) });
+});
+app.post('/api/qr-login/:code/respond', (req, res) => {
+  const ctx = authed(req, res); if (!ctx) return;
+  const entry = qrEntry(req.params.code);
+  if (!entry || entry.accountId !== ctx.account.id) return res.status(410).json({ success: false, message: 'This request has expired.' });
+  if (entry.state === 'expired' || entry.expires <= Date.now()) return res.status(410).json({ success: false, message: 'This request has expired.' });
+  if (entry.state !== 'scanned') return res.status(409).json({ success: false, message: 'There is nothing to approve.' });
+  entry.state = req.body?.approve === true ? 'approved' : 'denied';
+  res.json({ success: true, approved: entry.state === 'approved' });
+});
+app.post('/api/qr-login/:code/poll', (req, res) => {
+  const entry = qrEntry(req.params.code);
+  if (!entry) return res.status(410).json({ success: false, status: 'expired', message: 'This QR code has expired. Make a new one on your other device.' });
+  if (entry.state === 'expired') return res.status(410).json({ success: false, status: 'expired', message: 'This QR code has expired. Make a new one on your other device.' });
+  const supplied = hashSessionToken(String(req.body?.poll || ''));
+  if (!entry.pollHash || supplied.length !== entry.pollHash.length || !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(entry.pollHash))) {
+    return res.status(403).json({ success: false, message: 'This request does not belong to this device.' });
+  }
+  if (entry.state === 'scanned' || entry.state === 'waiting') return res.json({ success: true, status: 'waiting', expires_in: Math.max(0, Math.floor((entry.expires - Date.now()) / 1000)) });
+  if (entry.state === 'denied') {
+    QR_LOGINS.delete(req.params.code);
+    return res.json({ success: true, status: 'denied' });
+  }
+  if (entry.state === 'approved') {
+    QR_LOGINS.delete(req.params.code);
+    const db = loadDb();
+    const account = db.accounts.find((a) => a.id === entry.accountId);
+    if (!account) return res.status(410).json({ success: false, message: 'This account is not available.' });
+    if (!isApprovedAccount(account)) return res.status(403).json({ success: false, message: 'This account is not approved yet.' });
+    const lockedUntil = accountLocked(account);
+    if (lockedUntil) return res.status(403).json({ success: false, accountLocked: true, until: lockedUntil, message: 'This account is locked.' });
+    const token = issueToken(db, account.id);
+    saveDb(db);
+    return res.json({ success: true, status: 'approved', token, user: publicAccount(account) });
+  }
+  res.status(410).json({ success: false, status: 'expired', message: 'This QR code has expired. Make a new one on your other device.' });
 });
 
 // ---------- static frontend ----------

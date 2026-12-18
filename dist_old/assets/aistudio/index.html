@@ -1258,6 +1258,49 @@ html.no-anim .sh-ship,html.no-anim .sh-waves-front{animation:none}
 .modal.bug-modal{width:min(560px,calc(100vw - 24px));max-height:92vh;overflow:auto;padding:22px;border-radius:24px}
 .bh-note{font-size:11.5px;color:var(--muted);margin-top:2px}
 @media(max-width:520px){.bh-stats{gap:5px}.bh-stat{padding:10px 4px}.bh-stat small{font-size:9.5px}.modal.bug-modal{padding:18px 14px}}
+/* ---------- game activity + login on my phone ---------- */
+.game-search{width:100%;margin:0 0 12px}
+.game-list{display:grid;gap:8px;max-height:360px;overflow:auto;padding-right:2px}
+.game-row{display:flex;align-items:center;gap:8px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--panel2);min-width:0}
+.game-row.playing{border-color:rgba(61,220,151,.55);box-shadow:inset 0 0 0 1px rgba(61,220,151,.12)}
+.game-name{flex:1;min-width:0;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.game-tag{flex:none;padding:2px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted);font-size:10.5px;font-weight:700}
+.game-tag.on{border-color:rgba(61,220,151,.35);color:#8af0c3}
+.game-btn{flex:none;height:32px;padding:0 14px;border-radius:10px;background:var(--accent2);color:#fff;font-size:12px;font-weight:750;white-space:nowrap}
+.game-btn:hover{filter:brightness(1.1)}
+.game-btn.stop{background:var(--panel3);color:var(--text);border:1px solid var(--line)}
+.game-btn.remove{background:rgba(255,93,115,.14);color:var(--red);border:1px solid rgba(255,93,115,.28)}
+.game-btn:disabled{opacity:.55;cursor:default}
+.game-now-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.game-now-name{font-size:17px;font-weight:750}
+.game-kicker{font-size:12px;font-weight:750;color:var(--muted);margin-bottom:5px}
+.phone-login-grid{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;align-items:start}
+.phone-main{text-align:center}
+.phone-qr-box{display:grid;place-items:center;width:min(276px,100%);margin:0 auto;padding:10px;border-radius:18px;background:#fff}
+.phone-qr-box img{display:block;width:100%;max-width:256px;height:auto;border-radius:8px}
+.phone-countdown{margin-top:10px;font-size:12px;font-weight:700;color:var(--muted)}
+.phone-request{margin-top:14px;padding:14px;border:1px solid rgba(79,140,255,.35);border-radius:16px;background:rgba(var(--ar),.08)}
+.phone-request-badge{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--accent2)}
+.phone-request-badge svg{width:16px;height:16px}
+.phone-request h3{margin:8px 0 4px}
+.phone-state{padding:12px 0 4px}
+.phone-state h3{margin:10px 0 6px;font-size:20px}
+.phone-state p{margin:0 0 16px}
+.phone-check{width:58px;height:58px;margin:0 auto;border-radius:50%;display:grid;place-items:center;background:rgba(61,220,151,.15);color:var(--green);font-size:28px;font-weight:800}
+.phone-state.bad .phone-check{background:rgba(255,93,115,.14);color:var(--red)}
+.phone-state.wait .phone-check{background:var(--panel3);color:var(--muted)}
+.phone-steps{display:grid;gap:10px;margin:12px 0 14px}
+.phone-steps>div{display:flex;align-items:flex-start;gap:9px;font-size:13px;color:var(--muted)}
+.phone-steps b{flex:none;width:22px;height:22px;border-radius:50%;display:grid;place-items:center;background:var(--panel3);color:var(--text);font-size:11px}
+.phone-scan{min-height:100%;display:grid;place-items:center;padding:20px;background:radial-gradient(900px 520px at 8% -8%,rgba(var(--ar),.2),transparent 60%),var(--bg)}
+.phone-scan-card{width:min(430px,100%);padding:28px;border:1px solid var(--line);border-radius:26px;background:var(--panel);box-shadow:0 24px 70px rgba(0,0,0,.45);text-align:center}
+.phone-scan-card .logo{margin-bottom:16px}
+.phone-scan-card h1{margin:0 0 8px;font-size:23px}
+.phone-scan-card p{margin:0 0 18px;color:var(--muted);line-height:1.55}
+.phone-scan-card .phone-qr-box{margin-bottom:18px}
+.phone-spinner{width:38px;height:38px;margin:0 auto 14px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--accent2);animation:phoneSpin .8s linear infinite}
+@keyframes phoneSpin{to{transform:rotate(360deg)}}
+@media(max-width:900px){.phone-login-grid{grid-template-columns:1fr}}
 </style>
 </head>
 <body>
@@ -1283,7 +1326,9 @@ const I = {
   copy:'<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
   bell:'<svg viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>',
   invite:'<svg viewBox="0 0 24 24"><path d="M10.5 13.5a3.6 3.6 0 0 0 5.1 0l1.2-1.2M13.5 10.5a3.6 3.6 0 0 0-5.1 0l-3 3a3.6 3.6 0 0 0 5.1 5.1l.9-.9M18 3v6M15 6h6"/></svg>',
-  bug:'<svg viewBox="0 0 24 24"><ellipse cx="12" cy="14" rx="4" ry="5"/><path d="M12 6v13M8 9H5M16 9h3M8 13H4M16 13h4M8 17l-3 2M16 17l3 2M9 7a3 3 0 0 1 6 0"/></svg>'
+  bug:'<svg viewBox="0 0 24 24"><ellipse cx="12" cy="14" rx="4" ry="5"/><path d="M12 6v13M8 9H5M16 9h3M8 13H4M16 13h4M8 17l-3 2M16 17l3 2M9 7a3 3 0 0 1 6 0"/></svg>',
+  phone:'<svg viewBox="0 0 24 24"><rect x="6" y="2.5" width="12" height="19" rx="3"/><path d="M10 5.5h4M9 12h.01M12 12h.01M15 12h.01M10 18.5h4"/></svg>',
+  game:'<svg viewBox="0 0 24 24"><path d="M7.5 8h9a5 5 0 0 1 4.8 3.7l.9 3.8a2.4 2.4 0 0 1-4.2 2.1L15.6 16H8.4L6 17.6a2.4 2.4 0 0 1-4.2-2.1l.9-3.8A5 5 0 0 1 7.5 8z"/><path d="M8 11.2v4.2M5.9 13.3h4.2M15.5 12h.01M18 14.5h.01"/></svg>'
 };
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
@@ -1456,6 +1501,7 @@ const S = {
   sig: '', frSig: '', memSig: '', chSig: '', timer: null, tick: 0,
   msgKey: null, msgIds: null, set: null, replyTo: null, savedMessageKeys: new Set(), unreadMessageId: null,
   bots: [], botsLoaded: false, botsLoading: false,
+  games: null, gamesLoaded: false, gamesLoading: false, gameQuery: '', phone: null,
   notifications: [], notifSeen: null, notifFilter: 'all', notifSettings: false,
   bh: { loaded: false, loading: false, status: null, level: null, label: null, stats: null, request: null, reports: [], reportsLoaded: false, reportsLoading: false, modalTab: 'report' },
   mentionContext: null, mentionTab: 'users', mentionIndex: 0, domainContext: null, domainIndex: 0
@@ -2217,10 +2263,10 @@ function forcePasswordChangePopup() {
 }
 function logout(silent) {
   if (!silent && S.token) api('/api/auth/logout', { method: 'POST' });
-  clearInterval(S.timer); S.token = null; S.me = null; store.del('oc_token');
+  clearInterval(S.timer); clearPhoneSession(); S.token = null; S.me = null; store.del('oc_token');
   $('.set')?.remove(); closePop(); S.set = null;
   closeNotificationPanel(); $('.notif-prompt')?.remove();
-  Object.assign(S, { srv: null, myServers: [], srvSig: '', view: 'friends', tab: 'online', dm: null, sig: '', frSig: '', memSig: '', chSig: '', msgKey: null, msgIds: null, replyTo: null, savedMessageKeys: new Set(), unreadMessageId: null, notifications: [], notifSeen: null, notifSettings: false });
+  Object.assign(S, { srv: null, myServers: [], srvSig: '', view: 'friends', tab: 'online', dm: null, sig: '', frSig: '', memSig: '', chSig: '', msgKey: null, msgIds: null, replyTo: null, savedMessageKeys: new Set(), unreadMessageId: null, notifications: [], notifSeen: null, notifSettings: false, games: null, gamesLoaded: false, gamesLoading: false, gameQuery: '', phone: null });
   authScreen();
 }
 
@@ -4569,7 +4615,7 @@ function statusMenu(anchor) {
 }
 
 /* ---------------- user settings ---------------- */
-const SPAGES = [['account', 'My Account', I.user], ['profile', 'Profile', I.camera], ['security', 'Security', I.shield], ['bots', 'Bots', I.chat], ['appearance', 'Appearance', I.palette], ['bughunter', 'Bug Hunter', I.bug], ['adminapply', 'Admin apply', I.shield]];
+const SPAGES = [['account', 'My Account', I.user], ['profile', 'Profile', I.camera], ['security', 'Security', I.shield], ['bots', 'Bots', I.chat], ['phone', 'Login on my phone', I.phone], ['activity', 'Game activity', I.game], ['appearance', 'Appearance', I.palette], ['bughunter', 'Bug Hunter', I.bug], ['adminapply', 'Admin apply', I.shield]];
 const draftOf = u => ({ bio: u.bio || '', banner: u.banner || null, customStatus: u.customStatus || '', displayName: u.displayName || '', avatarEmojis: Array.isArray(u.avatarEmojis) ? [...u.avatarEmojis] : [] });
 const AVATAR_EMOJIS = ['🍉','🍍','🍓','🍒','🍋','🍇','🍑','🥝','🥭','🍌','🍎','🍐','🌶️','🍄','🌸','🌻','⭐','🔥','💎','👑','🦋','🐱','🎀','⚡','❄️','🌈'];
 const dirty = () => { if (!S.set) return false; const d = S.set.draft, m = draftOf(S.me); return d.bio !== m.bio || d.banner !== m.banner || d.customStatus !== m.customStatus || d.displayName !== m.displayName; };
@@ -4592,6 +4638,7 @@ function openSettings(page = 'account') {
 function closeSettings() {
   const el = $('.set'); if (!el || !S.set) return;
   if (dirty()) { nudgeBar(); return; }
+  clearPhoneSession();
   S.set = null; el.classList.add('out'); setTimeout(() => el.remove(), 190);
 }
 function nudgeBar() {
@@ -4600,12 +4647,16 @@ function nudgeBar() {
 }
 function renderSettings(animate = true) {
   const s = S.set; if (!s) return;
+  if (s.page !== 'phone' && S.phone) clearPhoneSession();
   $$('.snav .nav[data-id]').forEach(n => n.classList.toggle('on', n.dataset.id === s.page));
-  const pages = { account: pageAccount, profile: pageProfile, security: pageSecurity, bots: pageBots, appearance: pageAppearance, bughunter: pageBugHunter, server: pageServer, adminapply: pageAdminApply };
+  const pages = { account: pageAccount, profile: pageProfile, security: pageSecurity, bots: pageBots, phone: pagePhone, activity: pageActivity, appearance: pageAppearance, bughunter: pageBugHunter, server: pageServer, adminapply: pageAdminApply };
   if (s.page === 'server' && !S.me?.isOwner) { s.page = 'account'; toast('Only MrTristin can manage the OpenChat server.'); }
   $('#sbody').innerHTML = `<div class="spage ${animate ? 'anim' : ''}">${pages[s.page]()}</div>`;
   if (animate) $('#sbody').scrollTop = 0;
   if (s.page === 'bots' && !S.botsLoaded && !S.botsLoading) loadBots();
+  if (s.page === 'activity' && !S.gamesLoaded && !S.gamesLoading) loadGames();
+  if (s.page === 'phone' && !S.phone) createPhoneLogin();
+  if (s.page === 'phone') updatePhoneCountdown();
   if (s.page === 'adminapply' && S.me?.isOwner) loadAdminApply();
   if (s.page === 'bughunter' && !S.bh?.loaded && !S.bh?.loading) loadBugHunter();
   if (s.page === 'profile') refreshProfile();
@@ -5167,6 +5218,186 @@ GET  ${esc(base)}/groups</code>
     <p class="bot-note">Send JSON like {"content":"Hello!"} for channels, or {"to":"ACCOUNT_ID","content":"Hi"} for DMs. Your owner's friends and groups apply.</p>
     <div class="btns"><button class="btn ghost" data-close>Close</button><button class="btn" id="bcopy">Copy token</button></div>`);
   const m = $('.modal'); if (m) $('#bcopy', m).onclick = () => copyText(bot.token, 'Bot token copied');
+}
+
+/* ---------------- game activity ---------------- */
+function applyGamesPayload(j) {
+  S.games = { presets: Array.isArray(j.presets) ? j.presets : [], mine: Array.isArray(j.mine) ? j.mine : [], playing: j.playing || null, max_custom: Number(j.max_custom) || 20 };
+  S.gamesLoaded = true;
+  if (S.me) S.me.playingGame = S.games.playing;
+  if (S.set && S.set.page === 'activity') renderSettings(false);
+}
+async function loadGames(force = false) {
+  if (S.gamesLoading || (S.gamesLoaded && !force)) return;
+  S.gamesLoading = true;
+  const j = await api('/api/games');
+  S.gamesLoading = false;
+  if (j.success) { applyGamesPayload(j); return; }
+  S.games = { presets: [], mine: [], playing: null, max_custom: 20, error: j.message || 'Could not load game activity.' };
+  S.gamesLoaded = true;
+  if (S.set && S.set.page === 'activity') renderSettings(false);
+}
+function gameListHtml() {
+  const g = S.games || { presets: [], mine: [], playing: null };
+  const q = String(S.gameQuery || '').trim().toLowerCase();
+  const mine = Array.isArray(g.mine) ? g.mine : [];
+  const mineKeys = new Set(mine.map(n => n.toLowerCase()));
+  const items = [
+    ...mine.map(name => ({ name, yours: true })),
+    ...(Array.isArray(g.presets) ? g.presets : []).filter(name => !mineKeys.has(name.toLowerCase())).map(name => ({ name, yours: false }))
+  ].filter(x => !q || x.name.toLowerCase().includes(q));
+  if (!items.length) return `<div class="empty" style="padding:18px">${q ? 'No games match your search.' : 'No games yet.'}</div>`;
+  const playing = g.playing || '';
+  return items.map(x => {
+    const isPlaying = !!playing && playing.toLowerCase() === x.name.toLowerCase();
+    return `<div class="game-row ${isPlaying ? 'playing' : ''}">
+      <span class="game-name">${esc(x.name)}</span>
+      ${x.yours ? '<span class="game-tag">Yours</span>' : ''}
+      ${isPlaying ? '<span class="game-tag on">Playing</span>' : ''}
+      ${isPlaying ? `<button class="game-btn stop" data-act="game-stop">Stop</button>` : `<button class="game-btn" data-act="game-play" data-id="${esc(x.name)}">Play</button>`}
+      ${x.yours ? `<button class="game-btn remove" data-act="game-remove" data-id="${esc(x.name)}">Remove</button>` : ''}
+    </div>`;
+  }).join('');
+}
+function updateGameList() { const host = $('#gameList'); if (host) host.innerHTML = gameListHtml(); }
+function pageActivity() {
+  const g = S.games;
+  if (!g) return `<h2 class="ph2">Game activity</h2><div class="card pad"><p class="mut" style="margin:0">Loading games…</p></div>`;
+  if (g.error) return `<h2 class="ph2">Game activity</h2><div class="card pad"><p class="mut">${esc(g.error)}</p><button class="btn" data-act="game-reload">Try again</button></div>`;
+  const playing = g.playing || '';
+  const nowCard = playing
+    ? `<div class="game-now-row"><div><div class="game-now-name">${esc(playing)}</div><div class="mut" style="font-size:12px">Visible to your friends</div></div><button class="game-btn stop" data-act="game-stop">Stop playing</button></div>`
+    : `<div class="mut">You are not playing a game right now.</div>`;
+  return `<h2 class="ph2">Game activity</h2>
+    <p class="mut" style="margin:-10px 0 18px">Pick the game you are playing right now. Your friends see it under Active Now on their home page.</p>
+    <div class="card pad">
+      <div class="game-kicker">Playing now</div>
+      ${nowCard}
+    </div>
+    <div class="card pad">
+      <h3>Choose a game</h3>
+      <input class="input game-search" id="gameSearch" placeholder="Search games" autocomplete="off" maxlength="40" value="${esc(S.gameQuery || '')}">
+      <div class="game-list" id="gameList">${gameListHtml()}</div>
+    </div>
+    <div class="card pad">
+      <h3>Add your own game</h3>
+      <p class="mut">Not on the list? Add up to ${esc(String(g.max_custom || 20))} games of your own.</p>
+      <label class="fl" for="gameCustom">Game name</label>
+      <div class="line"><input class="input" id="gameCustom" maxlength="40" placeholder="e.g. Hades II" autocomplete="off" style="flex:1;min-width:180px"><button class="btn" data-act="game-add">Add game</button></div>
+      <div class="note" id="gameNote"></div>
+    </div>`;
+}
+
+/* ---------------- login on my phone ---------------- */
+function clearPhoneSession() {
+  const p = S.phone; if (!p) return;
+  if (p.expireTimer) clearInterval(p.expireTimer);
+  if (p.statusTimer) clearTimeout(p.statusTimer);
+  S.phone = null;
+}
+function phoneTimeLeft() {
+  if (!S.phone || !S.phone.expiresAt) return 0;
+  return Math.max(0, Math.ceil((S.phone.expiresAt - Date.now()) / 1000));
+}
+function updatePhoneCountdown() {
+  const el = $('#phoneCountdown'); if (!el || !S.phone) return;
+  const left = phoneTimeLeft();
+  el.textContent = left > 0 ? `Code expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}` : 'Code expired';
+}
+async function createPhoneLogin() {
+  clearPhoneSession();
+  S.phone = { loading: true, state: 'waiting', device: '' };
+  if (S.set && S.set.page === 'phone') renderSettings(false);
+  const j = await api('/api/qr-login/create', { method: 'POST' });
+  if (!S.set || S.set.page !== 'phone') return;
+  if (!j.success) {
+    S.phone = { error: j.message || 'Could not create a phone login code.', state: 'error' };
+    if (S.set && S.set.page === 'phone') renderSettings(false);
+    return;
+  }
+  S.phone = { code: j.code, qr: j.qr || '', expiresAt: Date.now() + Number(j.expires_in || 120) * 1000, state: 'waiting', device: '', loading: false };
+  if (S.set && S.set.page === 'phone') renderSettings(false);
+  S.phone.expireTimer = setInterval(() => {
+    if (!S.phone) return;
+    if (!['approved', 'denied', 'expired', 'error'].includes(S.phone.state) && Date.now() >= S.phone.expiresAt) {
+      S.phone.state = 'expired';
+      if (S.set && S.set.page === 'phone') renderSettings(false);
+    } else updatePhoneCountdown();
+  }, 1000);
+  pollPhoneStatus(S.phone.code);
+}
+async function pollPhoneStatus(code) {
+  if (!S.phone || S.phone.code !== code) return;
+  if (['approved', 'denied', 'expired', 'error'].includes(S.phone.state)) return;
+  const j = await api('/api/qr-login/' + encodeURIComponent(code) + '/status');
+  if (!S.phone || S.phone.code !== code) return;
+  if (['approved', 'denied', 'expired', 'error'].includes(S.phone.state)) return;
+  if (j.success) {
+    if (j.state === 'scanned' && S.phone.state !== 'scanned') {
+      S.phone.state = 'scanned'; S.phone.device = j.device || '';
+      if (S.set && S.set.page === 'phone') renderSettings(false);
+    } else if (j.state === 'denied') {
+      S.phone.state = 'denied';
+      if (S.set && S.set.page === 'phone') renderSettings(false);
+      return;
+    } else if (j.state === 'expired') {
+      S.phone.state = 'expired';
+      if (S.set && S.set.page === 'phone') renderSettings(false);
+      return;
+    }
+  } else if (j._status === 410 || j.state === 'expired') {
+    S.phone.state = 'expired';
+    if (S.set && S.set.page === 'phone') renderSettings(false);
+    return;
+  }
+  S.phone.statusTimer = setTimeout(() => pollPhoneStatus(code), 1500);
+}
+async function respondPhoneLogin(approve) {
+  if (!S.phone || !S.phone.code || S.phone.loading) return;
+  S.phone.loading = true;
+  if (S.set && S.set.page === 'phone') renderSettings(false);
+  const j = await api('/api/qr-login/' + encodeURIComponent(S.phone.code) + '/respond', { method: 'POST', body: { approve } });
+  if (!S.phone) return;
+  S.phone.loading = false;
+  if (!j.success) {
+    toast(j.message || 'Could not answer the phone login.');
+    if (S.set && S.set.page === 'phone') renderSettings(false);
+    return;
+  }
+  S.phone.state = approve ? 'approved' : 'denied';
+  if (S.set && S.set.page === 'phone') renderSettings(false);
+  toast(approve ? 'Phone login approved' : 'Phone login denied');
+}
+function pagePhone() {
+  const p = S.phone;
+  if (!p || (p.loading && !p.code)) return `<h2 class="ph2">Login on my phone</h2><p class="mut" style="margin:-10px 0 18px">Sign in on your phone without typing your password.</p><div class="card pad"><p class="mut" style="margin:0">Making a QR code…</p></div>`;
+  if (p.error) return `<h2 class="ph2">Login on my phone</h2><div class="card pad"><p class="mut">${esc(p.error)}</p><button class="btn" data-act="phone-new">Try again</button></div>`;
+  let main = '';
+  if (p.state === 'approved') {
+    main = `<div class="phone-state"><div class="phone-check">✓</div><h3>Phone signed in</h3><p class="mut">Your phone is now logged in to ${esc(S.me?.username || 'your account')}.</p><button class="btn" data-act="phone-new">Make another code</button></div>`;
+  } else if (p.state === 'denied') {
+    main = `<div class="phone-state bad"><div class="phone-check">×</div><h3>Login denied</h3><p class="mut">The phone was not signed in. No account changes were made.</p><button class="btn" data-act="phone-new">Make a new code</button></div>`;
+  } else if (p.state === 'expired') {
+    main = `<div class="phone-state wait"><div class="phone-check">⌛</div><h3>Code expired</h3><p class="mut">This QR code is no longer valid. Make a new one and scan it again.</p><button class="btn" data-act="phone-new">Make a new code</button></div>`;
+  } else {
+    main = `<div class="phone-qr-box"><img src="${esc(p.qr)}" alt="QR code to log in on your phone"></div>
+      <div class="phone-countdown" id="phoneCountdown">Code expires in 2:00</div>
+      ${p.state === 'scanned' ? `<div class="phone-request"><div class="phone-request-badge">${I.phone} New phone login</div><h3>A phone wants to log in</h3><p class="mut" style="margin:0;overflow-wrap:anywhere">${esc(p.device || 'Unknown device')}</p><div class="line" style="justify-content:center;margin-top:12px"><button class="btn" data-act="phone-approve" ${p.loading ? 'disabled' : ''}>Approve</button><button class="btn ghost" data-act="phone-deny" ${p.loading ? 'disabled' : ''}>Deny</button></div></div>` : `<p class="mut" style="margin:12px 0 0">Open your phone camera and scan this code.</p>`}
+      <div class="line" style="justify-content:center;margin-top:14px"><button class="btn ghost sm" data-act="phone-new">New code</button></div>`;
+  }
+  return `<h2 class="ph2">Login on my phone</h2>
+    <p class="mut" style="margin:-10px 0 18px">Sign in on your phone without typing your password. Scan the QR code with your phone camera, then approve the request here.</p>
+    <div class="phone-login-grid">
+      <div class="card pad phone-main">${main}</div>
+      <div class="card pad"><h3>How it works</h3>
+        <div class="phone-steps">
+          <div><b>1</b><span>Open the camera on your phone.</span></div>
+          <div><b>2</b><span>Point it at the QR code on this screen.</span></div>
+          <div><b>3</b><span>Come back here and press <b>Approve</b>.</span></div>
+        </div>
+        <p class="mut" style="margin:0">The code works once and expires after 2 minutes. Only approve a phone you control.</p>
+      </div>
+    </div>`;
 }
 
 function pageAppearance() {
@@ -5818,6 +6049,37 @@ document.addEventListener('click', async e => {
     }
     case 'settings': if (id === 'server' && !S.me?.isOwner) toast('Only MrTristin can manage the OpenChat server.'); else openSettings(id || 'account'); break;
     case 'closesettings': closeSettings(); break;
+    case 'game-reload': S.games = null; S.gamesLoaded = false; S.gamesLoading = false; renderSettings(false); break;
+    case 'game-play': {
+      const j = await api('/api/games/play', { method: 'POST', body: { name: id || null } });
+      if (!j.success) { toast(j.message || 'Could not set game activity.'); break; }
+      applyGamesPayload(j); toast(j.playing ? 'Now playing ' + j.playing : 'Stopped playing');
+      break;
+    }
+    case 'game-stop': {
+      const j = await api('/api/games/play', { method: 'POST', body: { name: null } });
+      if (!j.success) { toast(j.message || 'Could not stop game activity.'); break; }
+      applyGamesPayload(j); toast('Stopped playing');
+      break;
+    }
+    case 'game-remove': {
+      const j = await api('/api/games/custom/remove', { method: 'POST', body: { name: id } });
+      if (!j.success) { toast(j.message || 'Could not remove that game.'); break; }
+      applyGamesPayload(j); toast('Game removed');
+      break;
+    }
+    case 'game-add': {
+      const inp = $('#gameCustom'), note = $('#gameNote');
+      const name = String(inp?.value || '').trim();
+      if (!name) { if (note) { note.className = 'note err'; note.textContent = 'Type a game name first.'; } break; }
+      const j = await api('/api/games/custom', { method: 'POST', body: { name } });
+      if (!j.success) { if (note) { note.className = 'note err'; note.textContent = j.message || 'Could not add that game.'; } break; }
+      applyGamesPayload(j); toast('Game added');
+      break;
+    }
+    case 'phone-new': createPhoneLogin(); break;
+    case 'phone-approve': await respondPhoneLogin(true); break;
+    case 'phone-deny': await respondPhoneLogin(false); break;
     case 'avatar-pick': $('#avfile')?.click(); break;
     case 'avatar-remove': removeAvatar(); break;
     case 'app-icon-pick': $('#appIconFile')?.click(); break;
@@ -6006,9 +6268,13 @@ document.addEventListener('click', async e => {
 });
 // Live-bind the profile form (custom status, about me, banner colour) to the draft.
 document.addEventListener('input', e => {
+  if (e.target?.id === 'gameSearch') { S.gameQuery = e.target.value || ''; updateGameList(); return; }
   const k = e.target.dataset && e.target.dataset.bind;
   if (!k || !S.set) return;
   S.set.draft[k] = e.target.value; refreshProfile();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && e.target?.id === 'gameCustom') { e.preventDefault(); $('[data-act="game-add"]')?.click(); }
 });
 document.addEventListener('change', e => {
   if (e.target.matches('[data-pref]')) { prefs[e.target.dataset.pref] = e.target.value; savePrefs(); return; }
@@ -6217,8 +6483,53 @@ async function handlePendingJoin() {
   m.classList.add('invite-ov');
 }
 
+/* ---------------- login on my phone: page opened by the phone camera ---------------- */
+async function phoneLoginPage(rawCode) {
+  const code = String(rawCode || '').trim();
+  const setScreen = html => { $('#root').innerHTML = `<div class="phone-scan"><div class="phone-scan-card">${html}</div></div>`; };
+  const goLogin = () => { try { history.replaceState(null, '', '/login'); } catch {} authScreen('login'); };
+  const errorScreen = msg => {
+    setScreen(`<div class="logo">O</div><h1>Could not sign in</h1><p>${esc(msg || 'This QR code is not valid.')}</p><button class="btn" id="phoneGoLogin">Open OpenChat</button>`);
+    const btn = $('#phoneGoLogin'); if (btn) btn.onclick = goLogin;
+  };
+  if (!code) { errorScreen('This link is missing its login code.'); return; }
+  setScreen(`<div class="logo">O</div><h1>Signing in on this phone…</h1><p>Checking the QR code.</p><div class="phone-spinner"></div>`);
+  let scan = {};
+  try {
+    const r = await fetch('/api/qr-login/' + encodeURIComponent(code) + '/scan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    scan = await r.json().catch(() => ({}));
+  } catch { errorScreen('Network error. Try again.'); return; }
+  if (!scan.success || !scan.poll) { errorScreen(scan.message); return; }
+  const poll = scan.poll;
+  setScreen(`<div class="logo">O</div><h1>Approve on your other device</h1><p>Keep this page open. Open OpenChat on your other device and press <b>Approve</b> in <b>Login on my phone</b>.</p><div class="phone-spinner"></div><div class="note" id="phoneScanNote">Waiting for approval…</div>`);
+  const finish = status => {
+    setScreen(`<div class="logo">O</div><h1>${status === 'denied' ? 'Login denied' : 'Code expired'}</h1><p>${status === 'denied' ? 'The login request was denied on your other device.' : 'This login code has expired. Make a new code on your other device and scan it again.'}</p><button class="btn" id="phoneGoLogin">Open OpenChat</button>`);
+    const btn = $('#phoneGoLogin'); if (btn) btn.onclick = goLogin;
+  };
+  const pollOnce = async () => {
+    let r, j;
+    try {
+      r = await fetch('/api/qr-login/' + encodeURIComponent(code) + '/poll', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ poll }) });
+      j = await r.json().catch(() => ({}));
+    } catch { setTimeout(pollOnce, 2000); return; }
+    if (j.status === 'approved' && j.token && j.user) {
+      S.token = j.token; S.me = j.user; store.set('oc_token', j.token);
+      if (!j.user.isBot) rememberAccount(j.user, j.token);
+      try { history.replaceState(null, '', '/1/1'); } catch {}
+      start(); return;
+    }
+    if (j.status === 'denied' || j.status === 'expired' || r.status === 410 || r.status === 403) {
+      finish(j.status === 'denied' ? 'denied' : 'expired'); return;
+    }
+    const note = $('#phoneScanNote'); if (note) note.textContent = 'Waiting for approval…';
+    setTimeout(pollOnce, 1500);
+  };
+  setTimeout(pollOnce, 1200);
+}
+
 /* ---------------- boot ---------------- */
 (async function boot() {
+  if (/^\/phone-login\/?$/.test(location.pathname)) { phoneLoginPage(new URLSearchParams(location.search).get('code') || ''); return; }
   const joinMatch = /^\/join\/([A-Za-z0-9_-]{12})\/?$/.exec(location.pathname);
   if (joinMatch) { try { sessionStorage.setItem('oc_pending_join', joinMatch[1]); } catch {} history.replaceState(null, '', '/'); }
   // Always show the homepage first (even when already signed in) — except on
