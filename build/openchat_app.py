@@ -100,7 +100,7 @@ EXTRA_CSS = b"""
 .side-head { padding: 14px; border-bottom: 1px solid #20263a; }
 .side-title { font-size: 15px; font-weight: 800; color: #ffffff; }
 .side-sub { font-size: 11px; color: #6f7891; }
-.channel-btn { background-color: transparent; background-image: none; border: none; box-shadow: none; padding: 7px 10px; border-radius: 10px; color: #c8cde0; font-size: 13px; text-align: left; }
+.channel-btn { background-color: transparent; background-image: none; border: none; box-shadow: none; padding: 7px 10px; border-radius: 10px; color: #c8cde0; font-size: 13px; }
 .channel-btn:hover { background-color: #1a1f2c; }
 .channel-btn.active { background-color: #242b3d; color: #ffffff; }
 .chat-header { background-color: #0f131b; border-bottom: 1px solid #20263a; padding: 12px 16px; }
@@ -127,7 +127,7 @@ EXTRA_CSS = b"""
 .badge-brand { background-color: #eb459e; color: #ffffff; }
 .badge-local { background-color: #2b3245; color: #c8cde0; }
 .settings-side { background-color: #0f131b; border-right: 1px solid #20263a; }
-.settings-nav { background-color: transparent; background-image: none; border: none; box-shadow: none; padding: 9px 14px; border-radius: 10px; color: #c8cde0; font-size: 13px; text-align: left; }
+.settings-nav { background-color: transparent; background-image: none; border: none; box-shadow: none; padding: 9px 14px; border-radius: 10px; color: #c8cde0; font-size: 13px; }
 .settings-nav:hover { background-color: #1a1f2c; }
 .settings-nav.active { background-color: #242b3d; color: #ffffff; }
 .list-row { padding: 8px 10px; border-radius: 10px; }

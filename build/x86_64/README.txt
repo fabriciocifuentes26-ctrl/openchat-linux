@@ -10,7 +10,7 @@ Linux (native ELF executable, no browser/webview/webpage):
   OpenChat-Setup-x86_64.exe      -> Windows installer (native WinForms client, no webview)
   OpenChat-Windows-x86_64.zip    -> Windows portable (run OpenChat.exe)
 
-All clients connect ONLY to https://openchat.loca.lt over the HTTP API.
+All clients connect ONLY to https://openchat-pjym.onrender.com over the HTTP API.
 No browser, no webview, no embedded webpage.
 
 The Linux client shows a modal verification-code popup after sign-in or
