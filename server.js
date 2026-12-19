@@ -314,6 +314,9 @@ function publicAccount(a) {
     lockedUntil: Number(a.accountLockedUntil || 0),
     approved: isApprovedAccount(a),
     mustChangePassword: a.forcePasswordChange === true,
+    isBot: a.isBot === true,
+    brand: a.brand === true,
+    ownerId: a.ownerId || null,
   };
 }
 function checkUsername(clean) {
@@ -349,7 +352,23 @@ function issueToken(db, accountId) {
 function accountForToken(db, req) {
   const auth = req.headers.authorization || '';
   const token = auth.startsWith('Bearer ') ? auth.slice(7) : null;
-  if (!token || !/^[a-f0-9]{96}$/i.test(token)) return null;
+  if (!token) return null;
+  // Linked accounts (bots and brand accounts) sign in with the token from
+  // bots.json. Each one has a normal account record in accounts.json, so
+  // servers, friends, DMs and settings work the same way as any account.
+  if (token.startsWith('ocbot_')) {
+    const bot = loadBots().bots.find((b) => b.token === token);
+    if (!bot) return null;
+    const owner = db.accounts.find((a) => a.id === bot.ownerId);
+    if (!owner || !isApprovedAccount(owner)) return null;
+    let linked = db.accounts.find((a) => a.id === bot.id) || null;
+    if (!linked) {
+      linked = syncBotAccount(db, bot);
+      saveDb(db);
+    }
+    return linked;
+  }
+  if (!/^[a-f0-9]{96}$/i.test(token)) return null;
   const tokenKey = hashSessionToken(token);
   const session = db.sessions[tokenKey];
   const id = sessionAccountId(session);
@@ -1276,17 +1295,6 @@ app.get('/api/auth/me', (req, res) => {
   const rawTok = authH.startsWith('Bearer ') ? authH.slice(7) : '';
   const tdSession = /^[a-f0-9]{96}$/i.test(rawTok) ? testDoneForTokenHash(hashSessionToken(rawTok)) : null;
   if (tdSession) return res.status(403).json({ success: false, testDone: true, username: tdSession.username, message: 'test done by mrpower' });
-  const bot = botForRequest(req);
-  if (bot) {
-    return res.json({ success: true, unlockNotice: false, user: {
-      id: bot.id, username: bot.tag, discriminator: '', avatar: bot.avatar || null, avatarOutline: 'none',
-      strikeLevel: 0, appealSuccessPending: false, email: null, createdAt: bot.createdAt || 0,
-      bio: '', banner: null, bannerImage: null, displayName: bot.name || bot.tag, status: 'online',
-      customStatus: '', hasPassword: false, isOwner: false, isAdmin: false, isBot: true, ownerId: bot.ownerId,
-      adminSince: null, avatarEmojis: [], warnCount: 0, warnLevel: 0, mutedUntil: 0, lockedUntil: 0,
-      approved: true, local: false, mustChangePassword: false,
-    } });
-  }
   const account = accountForToken(db, req);
   if (!account) return res.status(401).json({ success: false, message: 'Not signed in.' });
   if (!isApprovedAccount(account)) return res.status(403).json({ success: false, pendingApproval: true, message: 'Your account is waiting for owner approval.' });
@@ -1450,6 +1458,7 @@ function cardOf(a) {
     bugHunter: bugHunterLevel(a.id),
     avatarEmojis: Array.isArray(a.avatarEmojis) ? a.avatarEmojis.slice(0, 3) : [],
     warnCount: warnCountOf(a), warnLevel: warnLevelOf(a), mutedUntil: muteUntilOf(a), lockedUntil: Number(a.accountLockedUntil || 0),
+    isBot: a.isBot === true, brand: a.brand === true, ownerId: a.ownerId || null,
   };
 }
 function testDoneHit(req) {
@@ -2606,8 +2615,8 @@ app.get('/api/chat/members', (req, res) => {
   const serverId = String(req.query.server || '');
   if (serverId) {
     const srv = loadServers().servers.find(x => x.id === serverId);
-    if (!srv || (!srv.members.includes(ctx.account.id) && !isAdminAccount(ctx.account))) return res.status(404).json({ success: false, message: 'Server not found.' });
-    accounts = accounts.filter(a => srv.members.includes(a.id));
+    if (!srv || (!srv.members.includes(ctx.account.id) && !(ctx.account.ownerId && srv.members.includes(ctx.account.ownerId)) && !isAdminAccount(ctx.account))) return res.status(404).json({ success: false, message: 'Server not found.' });
+    accounts = accounts.filter(a => srv.members.includes(a.id) || (ctx.account.ownerId && a.id === ctx.account.ownerId));
   }
   const members = accounts
     .map(cardOf)
@@ -2678,6 +2687,7 @@ function loadBots() {
   };
 }
 function saveBots(data) { writeJson(BOTS_FILE, data); }
+function botIsBrand(bot) { return bot?.isBot === false || bot?.brand === true; }
 function publicBot(bot) {
   return {
     id: bot.id,
@@ -2686,12 +2696,81 @@ function publicBot(bot) {
     avatar: bot.avatar || null,
     token: bot.token,
     createdAt: bot.createdAt || null,
-    isBot: true,
+    isBot: !botIsBrand(bot),
+    brand: botIsBrand(bot),
+    kind: botIsBrand(bot) ? 'brand' : 'bot',
   };
 }
 function newBotToken() { return 'ocbot_' + crypto.randomBytes(24).toString('hex'); }
 function botAuthor(bot) {
-  return { id: bot.id, username: bot.tag, discriminator: '', avatar: bot.avatar || null, isBot: true, ownerId: bot.ownerId };
+  return { id: bot.id, username: bot.tag, discriminator: '', avatar: bot.avatar || null, isBot: !botIsBrand(bot), ownerId: bot.ownerId };
+}
+// A linked account is stored in bots.json AND mirrored as an account in
+// accounts.json. The account record holds its profile, friends and servers,
+// so it behaves like a normal account while staying linked to its owner.
+function botAccountRecord(bot, existing) {
+  const isBot = !botIsBrand(bot);
+  const base = existing && typeof existing === 'object' ? existing : {};
+  return {
+    ...base,
+    id: bot.id,
+    username: bot.tag,
+    discriminator: '',
+    salt: '',
+    passwordHash: null,
+    email: null,
+    emailVerified: false,
+    displayName: bot.name || bot.tag,
+    avatar: bot.avatar || base.avatar || DEFAULT_AVATAR,
+    avatarOutline: base.avatarOutline || 'none',
+    createdAt: bot.createdAt || base.createdAt || Date.now(),
+    approved: true,
+    isAdmin: false,
+    adminSince: null,
+    warnings: Array.isArray(base.warnings) ? base.warnings : [],
+    isBot,
+    brand: !isBot,
+    ownerId: bot.ownerId,
+    local: false,
+    status: STATUSES.includes(base.status) ? base.status : 'online',
+    bio: base.bio || '',
+    banner: base.banner || null,
+    customStatus: base.customStatus || '',
+    deviceIds: [],
+  };
+}
+function syncBotAccount(db, bot) {
+  const i = db.accounts.findIndex((a) => a.id === bot.id);
+  const existing = i >= 0 ? db.accounts[i] : null;
+  const rec = botAccountRecord(bot, existing);
+  if (i >= 0) db.accounts[i] = rec; else db.accounts.push(rec);
+  applyIdentityHashes(rec);
+  return rec;
+}
+function updateBotAccount(db, bot) {
+  const account = db.accounts.find((a) => a.id === bot.id);
+  if (!account) return syncBotAccount(db, bot);
+  account.username = bot.tag;
+  account.displayName = bot.name || bot.tag;
+  account.avatar = bot.avatar || account.avatar || DEFAULT_AVATAR;
+  account.isBot = !botIsBrand(bot);
+  account.brand = botIsBrand(bot);
+  account.ownerId = bot.ownerId;
+  applyIdentityHashes(account);
+  return account;
+}
+function syncBotMirrorFromAccount(account) {
+  if (!account || !account.ownerId) return;
+  const data = loadBots();
+  const bot = data.bots.find((b) => b.id === account.id);
+  if (!bot) return;
+  let changed = false;
+  if (bot.tag !== account.username) { bot.tag = account.username; changed = true; }
+  const display = account.displayName || account.username;
+  if ((bot.name || bot.tag) !== display) { bot.name = display; changed = true; }
+  const nextAvatar = avatarOf(account) || null;
+  if ((bot.avatar || null) !== nextAvatar) { bot.avatar = nextAvatar; changed = true; }
+  if (changed) saveBots(data);
 }
 function bearerFor(req) {
   const h = req.headers.authorization || '';
@@ -2702,20 +2781,17 @@ function botForRequest(req) {
   if (!token || !token.startsWith('ocbot_')) return null;
   return loadBots().bots.find((b) => b.token === token) || null;
 }
-// Returns { db, account, bot, author } for a bot token or a normal session.
-// Bot requests act as the owner for permissions but post as the bot identity.
+// Returns { db, account, bot, author } for a linked-account token or a normal session.
+// Linked accounts now use their own account record and identity, linked to the owner.
 function actorUser(req, res) {
-  const bot = botForRequest(req);
-  if (bot) {
-    const db = loadDb();
-    const account = db.accounts.find((a) => a.id === bot.ownerId) || null;
-    if (!account) { res.status(401).json({ success: false, message: 'Bot owner no longer exists.' }); return null; }
-    lastSeen.set(account.id, Date.now());
-    return { db, account, bot, author: botAuthor(bot) };
-  }
   const account = chatUser(req, res);
   if (!account) return null;
-  return { db: null, account, bot: null, author: { id: account.id, username: account.username, displayName: account.displayName || '', discriminator: account.discriminator, avatar: avatarOf(account), avatarOutline: account.avatarOutline || 'none' } };
+  let bot = null;
+  if (account.isBot) bot = loadBots().bots.find((b) => b.id === account.id) || { id: account.id, tag: account.username, name: account.displayName, ownerId: account.ownerId, avatar: account.avatar };
+  return {
+    db: null, account, bot,
+    author: { id: account.id, username: account.username, displayName: account.displayName || '', discriminator: account.discriminator || '', avatar: avatarOf(account), avatarOutline: account.avatarOutline || 'none', isBot: account.isBot === true, ...(account.ownerId ? { ownerId: account.ownerId } : {}) },
+  };
 }
 // Messages store a lightweight author snapshot. Older messages (and any sent
 // before avatars were included) have no avatar, so fill it from the live account
@@ -2854,7 +2930,7 @@ function archiveActiveAccount(db, account, reason, matchedAccount = null, banned
   writeJson(FRIENDS_FILE, friends);
 }
 function enforceDeviceBan(db, account, req) {
-  if (isOpenChatOwner(account)) return null;
+  if (isOpenChatOwner(account) || account?.ownerId) return null;
   const deviceId = requestDeviceId(req);
   if (deviceId && !account.deviceIds?.includes(deviceId)) account.deviceIds = [...(account.deviceIds || []), deviceId].slice(-100);
   const archived = loadArchive();
@@ -3165,8 +3241,9 @@ function channelAccess(account, channelId, chat = loadChat()) {
   const srv = loadServers().servers.find(s => s.id === m[1]);
   const channel = srv?.channels.find(c => c.id === m[2]);
   if (!srv || !channel) return null;
-  if (!srv.members.includes(account.id) && !isAdminAccount(account)) return null;
-  return { serverId: srv.id, serverName: srv.name, channelId: id, channelName: channel.name, memberIds: new Set(srv.members) };
+  const linkedOwner = account.ownerId && srv.members.includes(account.ownerId) ? account.ownerId : null;
+  if (!srv.members.includes(account.id) && !linkedOwner && !isAdminAccount(account)) return null;
+  return { serverId: srv.id, serverName: srv.name, channelId: id, channelName: channel.name, memberIds: new Set([...srv.members, ...(linkedOwner ? [linkedOwner] : [])]) };
 }
 function removeAccountFromServers(accountId) {
   const data = loadServers();
@@ -3193,7 +3270,7 @@ app.get('/api/servers', (req, res) => {
   // The owner and admins are invited to every server: they see all of them
   // and can chat/moderate anywhere (see the "All Users" rail dropdown).
   const all = loadServers().servers;
-  const visible = isAdminAccount(me) ? all : all.filter(s => s.members.includes(me.id));
+  const visible = isAdminAccount(me) ? all : all.filter(s => s.members.includes(me.id) || (me.ownerId && s.members.includes(me.ownerId)));
   const servers = visible.map(s => publicUserServer(s, me, accounts));
   res.json({ success: true, servers, limit: SERVERS_PER_ACCOUNT });
 });
@@ -3373,7 +3450,7 @@ app.get('/api/groups', (req, res) => {
   // ownership still controls edit/delete access below.
   const groups = Object.entries(all).flatMap(([ownerId, items]) =>
     (Array.isArray(items) ? items : [])
-      .filter(g => ownerId === me.id || (Array.isArray(g.members) && g.members.includes(me.id)))
+      .filter(g => ownerId === me.id || (me.ownerId && ownerId === me.ownerId) || (Array.isArray(g.members) && (g.members.includes(me.id) || (me.ownerId && g.members.includes(me.ownerId)))))
       .map(g => ({
         ...g,
         ownerId,
@@ -4096,6 +4173,7 @@ app.patch('/api/account/profile', profileUpdateRateLimit, (req, res) => {
   }
   applyIdentityHashes(account);
   saveDb(db);
+  syncBotMirrorFromAccount(account);
   res.json({ success: true, user: publicAccount(account) });
 });
 
@@ -4107,6 +4185,7 @@ app.post('/api/account/avatar', avatarRateLimit, (req, res) => {
     removeAvatarFiles(account.id);
     account.avatar = DEFAULT_AVATAR;
     saveDb(db);
+    syncBotMirrorFromAccount(account);
     return res.json({ success: true, user: publicAccount(account) });
   }
   const m = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/=]+)$/.exec(String(data ?? ''));
@@ -4132,6 +4211,7 @@ app.post('/api/account/avatar', avatarRateLimit, (req, res) => {
   scheduleBinaryFileSync(avatarFile);
   account.avatar = `/avatars/${avatarBase(account.id)}.${ext}?v=${Date.now()}`;
   saveDb(db);
+  syncBotMirrorFromAccount(account);
   res.json({ success: true, user: publicAccount(account) });
 });
 
@@ -4197,20 +4277,24 @@ app.get('/api/account/bots', (req, res) => {
     success: true,
     bots: data.bots.filter((b) => b.ownerId === ctx.account.id).map(publicBot),
     limit: BOTS_PER_ACCOUNT,
+    allowed: !ctx.account.isBot && !ctx.account.ownerId,
   });
 });
 app.post('/api/account/bots', profileUpdateRateLimit, (req, res) => {
   const ctx = authed(req, res); if (!ctx) return;
   const { db, account } = ctx;
+  if (account.isBot || account.ownerId) return res.status(403).json({ success: false, message: 'Linked accounts cannot create bots or brand accounts.' });
   const tag = String(req.body?.tag ?? '').trim().replace(/^@+/, '');
   if (!BOT_TAG_RE.test(tag))
     return res.status(400).json({ success: false, message: 'Tag must be 2–32 letters, numbers, dots, dashes or underscores.' });
+  const wantBrand = req.body?.isBot === false || String(req.body?.kind ?? '').toLowerCase() === 'brand';
   const data = loadBots();
-  if (data.bots.filter((b) => b.ownerId === account.id).length >= BOTS_PER_ACCOUNT)
-    return res.status(400).json({ success: false, message: `You can have up to ${BOTS_PER_ACCOUNT} bots.` });
+  const sameKind = data.bots.filter((b) => b.ownerId === account.id && botIsBrand(b) === wantBrand);
+  if (sameKind.length >= BOTS_PER_ACCOUNT)
+    return res.status(400).json({ success: false, message: `You can have up to ${BOTS_PER_ACCOUNT} ${wantBrand ? 'brand accounts' : 'bots'}.` });
   const lower = tag.toLowerCase();
   if (data.bots.some((b) => b.tag.toLowerCase() === lower))
-    return res.status(409).json({ success: false, message: 'That bot tag is already taken.' });
+    return res.status(409).json({ success: false, message: 'That tag is already taken.' });
   if (db.accounts.some((a) => a.username.toLowerCase() === lower))
     return res.status(409).json({ success: false, message: 'That tag is already used by an account.' });
   const name = String(req.body?.name ?? '').trim().slice(0, 32) || tag;
@@ -4222,10 +4306,14 @@ app.post('/api/account/bots', profileUpdateRateLimit, (req, res) => {
     avatar: null,
     token: newBotToken(),
     createdAt: Date.now(),
+    isBot: !wantBrand,
+    brand: wantBrand,
   };
   data.bots.push(bot);
   saveBots(data);
-  res.json({ success: true, bot: publicBot(bot), limit: BOTS_PER_ACCOUNT });
+  const linked = syncBotAccount(db, bot);
+  saveDb(db);
+  res.json({ success: true, bot: publicBot(bot), limit: BOTS_PER_ACCOUNT, account: publicAccount(linked) });
 });
 app.patch('/api/account/bots/:id', profileUpdateRateLimit, (req, res) => {
   const ctx = authed(req, res); if (!ctx) return;
@@ -4246,11 +4334,13 @@ app.patch('/api/account/bots/:id', profileUpdateRateLimit, (req, res) => {
     const lower = tag.toLowerCase();
     if (data.bots.some((x) => x.id !== bot.id && x.tag.toLowerCase() === lower))
       return res.status(409).json({ success: false, message: 'That bot tag is already taken.' });
-    if (db.accounts.some((a) => a.username.toLowerCase() === lower))
+    if (db.accounts.some((a) => a.id !== bot.id && a.username.toLowerCase() === lower))
       return res.status(409).json({ success: false, message: 'That tag is already used by an account.' });
     bot.tag = tag;
   }
   saveBots(data);
+  updateBotAccount(db, bot);
+  saveDb(db);
   res.json({ success: true, bot: publicBot(bot) });
 });
 app.post('/api/account/bots/:id/token', profileUpdateRateLimit, (req, res) => {
@@ -4287,15 +4377,38 @@ app.post('/api/account/bots/:id/avatar', avatarRateLimit, (req, res) => {
     bot.avatar = `/avatars/${avatarBase(bot.id)}.${avatar.ext}?v=${Date.now()}`;
   }
   saveBots(data);
+  updateBotAccount(db, bot);
+  saveDb(db);
   res.json({ success: true, bot: publicBot(bot) });
 });
 app.delete('/api/account/bots/:id', (req, res) => {
   const ctx = authed(req, res); if (!ctx) return;
+  const { db, account } = ctx;
   const data = loadBots();
-  const before = data.bots.length;
-  data.bots = data.bots.filter((b) => !(b.id === req.params.id && b.ownerId === ctx.account.id));
-  if (data.bots.length === before) return res.status(404).json({ success: false, message: 'Bot not found.' });
+  const bot = ownedBot(data, account.id, req.params.id);
+  if (!bot) return res.status(404).json({ success: false, message: 'Bot not found.' });
+  data.bots = data.bots.filter((b) => b.id !== bot.id);
   saveBots(data);
+  // Remove the linked account record and everything it left behind.
+  db.accounts = db.accounts.filter((a) => a.id !== bot.id);
+  for (const t of Object.keys(db.sessions)) if (sessionAccountId(db.sessions[t]) === bot.id) delete db.sessions[t];
+  delete db.states[bot.id];
+  saveDb(db);
+  removeAvatarFiles(bot.id); removeBannerFiles(bot.id);
+  const fr = readJson(FRIENDS_FILE, {});
+  delete fr[bot.id];
+  for (const rel of Object.values(fr)) for (const k of ['friends', 'incoming', 'outgoing']) rel[k] = without(rel[k] ?? [], bot.id);
+  writeJson(FRIENDS_FILE, fr);
+  const notifications = readJson(NOTIFICATIONS_FILE, {});
+  delete notifications[bot.id];
+  for (const [uid, list] of Object.entries(notifications)) notifications[uid] = (Array.isArray(list) ? list : []).filter((n) => n.actor?.id !== bot.id);
+  writeJson(NOTIFICATIONS_FILE, notifications);
+  const personalGroups = readJson(GROUPS_FILE, {});
+  delete personalGroups[bot.id];
+  for (const [uid, groups] of Object.entries(personalGroups)) personalGroups[uid] = (Array.isArray(groups) ? groups : []).map(g => ({ ...g, members: (g.members || []).filter(id => id !== bot.id) }));
+  writeJson(GROUPS_FILE, personalGroups);
+  removeAccountFromServers(bot.id);
+  lastSeen.delete(bot.id);
   res.json({ success: true });
 });
 app.post('/api/account/bots/:id/signin', (req, res) => {
@@ -4303,13 +4416,13 @@ app.post('/api/account/bots/:id/signin', (req, res) => {
   const data = loadBots();
   const bot = ownedBot(data, ctx.account.id, req.params.id);
   if (!bot) return res.status(404).json({ success: false, message: 'Bot not found.' });
-  // Bots cannot open the website; they authenticate against the REST API only.
-  res.json({ success: true, token: bot.token, tag: bot.tag, name: bot.name });
+  res.json({ success: true, token: bot.token, tag: bot.tag, name: bot.name, isBot: !botIsBrand(bot) });
 });
 
 app.post('/api/account/password', passwordChangeRateLimit, (req, res) => {
   const ctx = authed(req, res); if (!ctx) return;
   const { db, account } = ctx;
+  if (account.ownerId || account.isBot) return res.status(403).json({ success: false, message: 'Linked accounts do not have a password. Switch back to your main account to manage them.' });
   const { current, next } = req.body ?? {};
   if (!account.passwordHash)
     return res.status(400).json({ success: false, message: 'This account uses Google sign-in and has no password.' });
@@ -4343,6 +4456,7 @@ app.post('/api/account/delete', accountDeleteRateLimit, (req, res) => {
   const ctx = authed(req, res); if (!ctx) return;
   const { db, account } = ctx;
   if (isOpenChatOwner(account)) return res.status(403).json({ success: false, message: 'The OpenChat owner account cannot be deleted.' });
+  if (account.ownerId || account.isBot) return res.status(403).json({ success: false, message: 'Switch back to your main account to delete a linked account.' });
   if (account.passwordHash) {
     if (!verifyPassword(String(req.body?.password ?? ''), account.salt, account.passwordHash))
       return res.status(401).json({ success: false, message: 'Password is incorrect.' });
@@ -4367,8 +4481,16 @@ app.post('/api/account/delete', accountDeleteRateLimit, (req, res) => {
   for (const [uid, groups] of Object.entries(personalGroups)) personalGroups[uid] = (Array.isArray(groups) ? groups : []).map(g => ({ ...g, members: (g.members || []).filter(id => id !== account.id) }));
   writeJson(GROUPS_FILE, personalGroups);
   const botData = loadBots();
+  const removedBotIds = botData.bots.filter((b) => b.ownerId === account.id).map((b) => b.id);
   botData.bots = botData.bots.filter((b) => b.ownerId !== account.id);
   saveBots(botData);
+  if (removedBotIds.length) {
+    const fresh = loadDb();
+    fresh.accounts = fresh.accounts.filter((a) => !removedBotIds.includes(a.id));
+    for (const t of Object.keys(fresh.sessions)) if (removedBotIds.includes(sessionAccountId(fresh.sessions[t]))) delete fresh.sessions[t];
+    for (const id of removedBotIds) { delete fresh.states[id]; removeAvatarFiles(id); removeBannerFiles(id); removeAccountFromServers(id); }
+    saveDb(fresh);
+  }
   removeAccountFromServers(account.id);
   lastSeen.delete(account.id);
   res.json({ success: true });
@@ -4632,6 +4754,17 @@ if (mongoConfigured()) {
 }
 seedDataFiles();
 seedAvatarFiles();
+try {
+  const linkedBots = loadBots().bots;
+  if (linkedBots.length) {
+    const linkedDb = loadDb();
+    let added = 0;
+    for (const bot of linkedBots) {
+      if (!linkedDb.accounts.some((a) => a.id === bot.id)) { syncBotAccount(linkedDb, bot); added++; }
+    }
+    if (added) { saveDb(linkedDb); console.log(`   Linked ${added} bot/brand account record(s).`); }
+  }
+} catch (err) { console.error(`   Could not link bot accounts: ${err.message}`); }
 if (mongoReady()) {
   try {
     await flushMongoSync();

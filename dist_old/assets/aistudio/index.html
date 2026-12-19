@@ -219,7 +219,7 @@ html.lp-scroll .lp{overflow-x:hidden;overflow-y:visible}
 .admin-apply-row .qa{margin:8px 0;font-size:13px}
 .admin-apply-row .qa b{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em;display:block}
 .owner-badge.bot{background:linear-gradient(135deg,#7c5cff,#4f8cff)}
-.bot-create{display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end}
+.bot-create{display:grid;grid-template-columns:1fr 1fr 1fr auto;gap:10px;align-items:end}
 .bot-create label{margin:0}
 .bot-list{display:grid;gap:10px}
 .bot-row{display:flex;gap:12px;align-items:flex-start;padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
@@ -1353,11 +1353,13 @@ function forgetAccount(id) {
 async function openAccountSwitcher() {
   document.getElementById('accPicker')?.remove();
   let botEntries = [];
-  if (!S.me?.isBot) {
+  if (!S.me?.ownerId) {
     try {
       const bj = await api('/api/account/bots');
-      botEntries = (bj.bots || []).map(b => ({ id: b.id, username: b.tag, discriminator: '', avatar: b.avatar || '', avatarOutline: 'none', token: b.token, isBot: true }));
+      botEntries = (bj.bots || []).map(b => ({ id: b.id, username: b.tag, discriminator: '', avatar: b.avatar || '', avatarOutline: 'none', token: b.token, isBot: b.isBot !== false, brand: b.isBot === false }));
     } catch {}
+  } else {
+    botEntries = [{ id: S.me.id, username: S.me.username, discriminator: '', avatar: S.me.avatar || '', avatarOutline: S.me.avatarOutline || 'none', token: S.token, isBot: !!S.me.isBot, brand: !!S.me.brand }];
   }
   const allEntries = () => {
     const seen = new Set();
@@ -1375,7 +1377,7 @@ async function openAccountSwitcher() {
       return `<div class="acc-tile-wrap">
         <button type="button" class="acc-tile ${active ? 'active' : ''}" data-acc-tile="${esc(a.id)}" title="${active ? 'Active account' : 'Switch to ' + esc(a.username)}">${av(u, 's88')} ${active ? '<span class="acc-check">✓</span>' : ''}</button>
         ${manage ? `<button type="button" class="acc-remove" data-acc-remove="${esc(a.id)}" title="Forget ${esc(a.username)}">×</button>` : ''}
-        <div class="acc-name">${esc(a.username)}${a.isBot ? ' · BOT' : ''}</div><div class="acc-sub">${esc(a.username)}${a.discriminator ? '#' + esc(a.discriminator) : ''}</div>
+        <div class="acc-name">${esc(a.username)}${a.isBot ? ' · BOT' : (a.brand ? ' · BRAND' : '')}</div><div class="acc-sub">${a.brand ? 'Brand account' : a.isBot ? 'Bot account' : esc(a.username) + (a.discriminator ? '#' + esc(a.discriminator) : '')}</div>
       </div>`;
     };
     ov.innerHTML = `<button class="acc-back" id="accPickerBack" type="button">← Back</button>
@@ -2400,7 +2402,7 @@ function toggleAllUsers(btn) {
 }
 function userPanel() {
   const me = S.me, sub = me.customStatus || ST[me.status || 'online'];
-  return `<div class="me"><button class="meid" data-act="profile" data-id="${esc(me.id)}" title="View your profile">${av(meView(), '', true)}<span class="who"><b>${esc(dn(me))}${ownerBadge(me)}</b><small>${esc(sub)}</small></span></button><button class="ibtn status-trigger" data-act="statusmenu" title="Change status" aria-label="Change status"><i class="sdot ${stOf(me)}"></i></button><button class="ibtn" data-act="switch-account" title="Switch account" aria-label="Switch account"><svg viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg></button>${S.me?.isBot ? '' : `<button class="ibtn" data-act="settings" data-id="account" title="User settings">${I.gear}</button>`}</div>`;
+  return `<div class="me"><button class="meid" data-act="profile" data-id="${esc(me.id)}" title="View your profile">${av(meView(), '', true)}<span class="who"><b>${esc(dn(me))}${ownerBadge(me)}</b><small>${esc(sub)}</small></span></button><button class="ibtn status-trigger" data-act="statusmenu" title="Change status" aria-label="Change status"><i class="sdot ${stOf(me)}"></i></button><button class="ibtn" data-act="switch-account" title="Switch account" aria-label="Switch account"><svg viewBox="0 0 24 24"><path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg></button><button class="ibtn" data-act="settings" data-id="account" title="User settings">${I.gear}</button></div>`;
 }
 function updateMe() { const el = $('.me'); if (el) el.outerHTML = userPanel(); }
 function renderSide(anim) {
@@ -2453,7 +2455,7 @@ function renderMembers(anim) {
   if (S.view !== 'server') { el.innerHTML = ''; return; }
   const on = S.members.filter(m => m.online), off = S.members.filter(m => !m.online);
   const grp = (t, l) => l.length ? `<div class="glabel">${t} — ${l.length}</div>` + l.map(m =>
-    `<button class="mrow ${m.online ? '' : 'off'}" data-act="profile" data-id="${esc(m.id)}">${av(m, 's32', true)}<span class="nm">${esc(dn(m))}${ownerBadge(m)}${m.customStatus ? `<small class="cs">${esc(m.customStatus)}</small>` : ''}</span></button>`).join('') : '';
+    `<button class="mrow ${m.online ? '' : 'off'}" data-act="profile" data-id="${esc(m.id)}">${av(m, 's32', true)}<span class="nm">${esc(dn(m))}${ownerBadge(m)}${botBadge(m)}${m.customStatus ? `<small class="cs">${esc(m.customStatus)}</small>` : ''}</span></button>`).join('') : '';
   el.innerHTML = `<div class="ph">Members<span>${S.members.length}</span></div><div class="plist">${grp('Online', on)}${grp('Offline', off)}</div>`;
   if (anim) enter($('.plist', el));
 }
@@ -2473,7 +2475,7 @@ function friendsMain() {
   fillFriends(true);
 }
 function fRow(u, acts) {
-  return `<div class="row"><button class="row-person" data-act="profile" data-id="${esc(u.id)}" title="View ${esc(dn(u))}'s profile">${av(u, 's44', true)}<span class="info"><b>${esc(dn(u))}${ownerBadge(u)}</b><small>#${esc(u.discriminator)} · ${ST[stOf(u)]}${u.customStatus ? ' · ' + esc(u.customStatus) : ''}</small></span></button><div class="acts">${acts}</div></div>`;
+  return `<div class="row"><button class="row-person" data-act="profile" data-id="${esc(u.id)}" title="View ${esc(dn(u))}'s profile">${av(u, 's44', true)}<span class="info"><b>${esc(dn(u))}${ownerBadge(u)}${botBadge(u)}</b><small>${u.ownerId ? (u.isBot ? 'Bot account' : 'Brand account') : '#' + esc(u.discriminator)} · ${ST[stOf(u)]}${u.customStatus ? ' · ' + esc(u.customStatus) : ''}</small></span></button><div class="acts">${acts}</div></div>`;
 }
 function fillFriends(rebuild) {
   const b = $('#fbody'); if (!b) return;
@@ -4037,7 +4039,7 @@ async function loadMembers() {
   } finally { S._memLoading = false; }
 }
 async function loadDmRequests() {
-  if (!S.me || S.me.isBot) { S.dmRequests = { incoming: [], outgoing: [] }; return; }
+  if (!S.me) { S.dmRequests = { incoming: [], outgoing: [] }; return; }
   const j = await api('/api/dm/requests');
   if (j.success) S.dmRequests = { incoming: j.incoming || [], outgoing: j.outgoing || [] };
 }
@@ -4469,13 +4471,14 @@ function profileCard(u, btns = '', relationship = '') {
   const chips = [
     u.isOwner ? '<span class="pc-chip brand">Owner</span>' : '',
     u.isAdmin && !u.isOwner ? '<span class="pc-chip brand">Admin</span>' : '',
+    u.isBot ? '<span class="pc-chip brand">Bot account</span>' : (u.brand ? '<span class="pc-chip">Brand account</span>' : ''),
     member ? '<span class="pc-chip good">Server member</span>' : '',
     relationship ? `<span class="pc-chip">${esc(relationship)}</span>` : ''
   ].filter(Boolean).join('');
   return `<div class="pc" ${u.id && !u.isBot ? `data-secret-scope="account" data-secret-account="${esc(u.id)}"` : ''}>
     <div class="pc-ban" style="${bannerStyle(u)}"><span class="pc-cover-label">OpenChat profile</span></div>
     <div class="pc-av">${av(u, 's88', true)}${relationship ? `<span class="pc-relationship">${esc(relationship)}</span>` : ''}</div>
-    <div class="pc-body"><div class="pc-name-row"><div><h2>${esc(dn(u))}${ownerBadge(u)}</h2><div class="tag">${esc(tag)}</div></div></div>
+    <div class="pc-body"><div class="pc-name-row"><div><h2>${esc(dn(u))}${ownerBadge(u)}${botBadge(u)}</h2><div class="tag">${u.ownerId ? (u.isBot ? 'Bot account' : 'Brand account') : esc(tag)}</div></div></div>
       <div class="pc-presence"><i class="sdot ${status}"></i><span>${ST[status] || 'Offline'}</span>${u.online && status !== 'offline' ? '<span>· Active now</span>' : ''}</div>
       <div class="pc-badges">${chips}</div>
       ${u.customStatus ? `<div class="pc-cs">${esc(u.customStatus)}</div>` : ''}
@@ -4615,7 +4618,9 @@ function statusMenu(anchor) {
 }
 
 /* ---------------- user settings ---------------- */
-const SPAGES = [['account', 'My Account', I.user], ['profile', 'Profile', I.camera], ['security', 'Security', I.shield], ['bots', 'Bots', I.chat], ['phone', 'Login on my phone', I.phone], ['activity', 'Game activity', I.game], ['appearance', 'Appearance', I.palette], ['bughunter', 'Bug Hunter', I.bug], ['adminapply', 'Admin apply', I.shield]];
+const SPAGES = [['account', 'My Account', I.user], ['profile', 'Profile', I.camera], ['security', 'Security', I.shield], ['bots', 'Bots & brands', I.chat], ['phone', 'Login on my phone', I.phone], ['activity', 'Game activity', I.game], ['appearance', 'Appearance', I.palette], ['bughunter', 'Bug Hunter', I.bug], ['adminapply', 'Admin apply', I.shield]];
+const LINKED_PAGES = new Set(['account', 'profile', 'activity', 'appearance']);
+const pagesFor = me => me?.ownerId ? SPAGES.filter(([id]) => LINKED_PAGES.has(id)) : SPAGES;
 const draftOf = u => ({ bio: u.bio || '', banner: u.banner || null, customStatus: u.customStatus || '', displayName: u.displayName || '', avatarEmojis: Array.isArray(u.avatarEmojis) ? [...u.avatarEmojis] : [] });
 const AVATAR_EMOJIS = ['🍉','🍍','🍓','🍒','🍋','🍇','🍑','🥝','🥭','🍌','🍎','🍐','🌶️','🍄','🌸','🌻','⭐','🔥','💎','👑','🦋','🐱','🎀','⚡','❄️','🌈'];
 const dirty = () => { if (!S.set) return false; const d = S.set.draft, m = draftOf(S.me); return d.bio !== m.bio || d.banner !== m.banner || d.customStatus !== m.customStatus || d.displayName !== m.displayName; };
@@ -4625,7 +4630,7 @@ function openSettings(page = 'account') {
   if (S.set) { S.set.page = page; return renderSettings(true); }
   S.set = { page, draft: draftOf(S.me), revealed: false };
   const el = document.createElement('div'); el.className = 'set';
-  const settingPages = S.me?.isOwner ? [...SPAGES, ['server', 'OpenChat server', I.gear]] : SPAGES;
+  const settingPages = S.me?.isOwner ? [...SPAGES, ['server', 'OpenChat server', I.gear]] : pagesFor(S.me);
   el.innerHTML = `<nav class="snav"><h4>User settings</h4>
       ${settingPages.map(([id, label, icon]) => `<button class="nav" data-act="settings" data-id="${id}">${icon}<span class="nm">${label}</span></button>`).join('')}
       <div class="rsep"></div><button class="nav red" data-act="logout">${I.out}<span class="nm">Log out</span></button></nav>
@@ -4651,6 +4656,7 @@ function renderSettings(animate = true) {
   $$('.snav .nav[data-id]').forEach(n => n.classList.toggle('on', n.dataset.id === s.page));
   const pages = { account: pageAccount, profile: pageProfile, security: pageSecurity, bots: pageBots, phone: pagePhone, activity: pageActivity, appearance: pageAppearance, bughunter: pageBugHunter, server: pageServer, adminapply: pageAdminApply };
   if (s.page === 'server' && !S.me?.isOwner) { s.page = 'account'; toast('Only MrTristin can manage the OpenChat server.'); }
+  if (S.me?.ownerId && !LINKED_PAGES.has(s.page)) s.page = 'account';
   $('#sbody').innerHTML = `<div class="spage ${animate ? 'anim' : ''}">${pages[s.page]()}</div>`;
   if (animate) $('#sbody').scrollTop = 0;
   if (s.page === 'bots' && !S.botsLoaded && !S.botsLoading) loadBots();
@@ -4902,17 +4908,18 @@ function pageAccount() {
   const shown = mail ? (S.set.revealed ? mail : mail.replace(/^(.).*(@.*)$/, (_, a, b) => a + '••••••' + b)) : '';
   return `<h2 class="ph2">My Account</h2>
     <div class="card"><div class="pc-ban acc-ban" style="${bannerStyle(me)}"></div>
-      <div class="acc-head">${av(meView(), 's88', true)}<div class="acc-id"><b>${esc(dn(me))}</b><span>#${esc(me.discriminator)}</span></div><button class="btn" data-act="settings" data-id="profile">Edit profile</button></div>
+      <div class="acc-head">${av(meView(), 's88', true)}<div class="acc-id"><b>${esc(dn(me))}</b><span>${me.ownerId ? (me.isBot ? 'Bot account' : 'Brand account') : '#' + esc(me.discriminator)}</span></div><button class="btn" data-act="settings" data-id="profile">Edit profile</button></div>
       <div class="acc-rows">
         <div class="arow"><div class="ai"><small>Display name</small><b>${me.displayName ? esc(me.displayName) : 'Not set'}</b></div><button class="btn ghost sm" data-act="settings" data-id="profile">Edit</button></div>
         <div class="arow"><div class="ai"><small>Username</small><b>${esc(me.username)}</b></div><button class="btn ghost sm" data-act="edit-username">Edit</button></div>
-        <div class="arow"><div class="ai"><small>Email</small><b>${mail ? esc(shown) : 'Not set'}</b></div>${mail ? `<button class="btn ghost sm" data-act="reveal-email">${S.set.revealed ? 'Hide' : 'Reveal'}</button>` : ''}</div>
+        <div class="arow" style="${me.ownerId ? 'display:none' : ''}"><div class="ai"><small>Email</small><b>${mail ? esc(shown) : 'Not set'}</b></div>${mail ? `<button class="btn ghost sm" data-act="reveal-email">${S.set.revealed ? 'Hide' : 'Reveal'}</button>` : ''}</div>
         <div class="arow"><div class="ai"><small>Member since</small><b>${dateLong(me.createdAt)}</b></div></div>
         <div class="arow"><div class="ai"><small>User ID</small><b class="mono">${esc(me.id)}</b></div><button class="ibtn" data-act="copy-id" title="Copy ID">${I.copy}</button></div>
         <div class="arow"><div class="ai"><small>Guided tour</small><b>Rewatch the full OpenChat tour (15+ stops)</b></div><button class="btn ghost sm" data-act="replay-tour">Replay tour</button></div>
       </div></div>
-    <h3 class="h3">Password and security</h3>
-    <div class="card pad"><p class="mut">${me.hasPassword ? 'Change your password, sign out other devices or delete your account.' : 'You sign in with Google, so there is no password to manage. You can still sign out other devices or delete your account.'}</p><button class="btn" data-act="settings" data-id="security">Open security</button></div>`;
+    ${me.ownerId ? `<h3 class="h3">Linked account</h3>
+    <div class="card pad"><p class="mut" style="margin:0">${me.isBot ? 'This bot is linked to your main account.' : 'This brand account is linked to your main account.'} Switch back to your main account to create, rename or delete it. You can still edit this profile, change its status, join servers and chat as this account.</p></div>` : `<h3 class="h3">Password and security</h3>
+    <div class="card pad"><p class="mut">${me.hasPassword ? 'Change your password, sign out other devices or delete your account.' : 'You sign in with Google, so there is no password to manage. You can still sign out other devices or delete your account.'}</p><button class="btn" data-act="settings" data-id="security">Open security</button></div>`}`;
 }
 
 function pageProfile() {
@@ -5096,16 +5103,25 @@ function deleteAccount() {
 }
 
 function botById(id) { return (S.bots || []).find(b => b.id === id); }
+function botSwitch(id) {
+  const bot = botById(id); if (!bot) return;
+  S.token = bot.token;
+  store.set('oc_token', bot.token);
+  try { history.replaceState(null, '', '/1/1'); } catch {}
+  location.reload();
+}
 function pageBots() {
   const list = S.bots || [];
-  const atLimit = list.length >= 3;
+  const botsCount = list.filter(b => b.isBot !== false).length;
+  const brandsCount = list.filter(b => b.isBot === false).length;
   const rows = list.length ? list.map(bot => `<div class="bot-row">
       ${av({ username: bot.tag, avatar: bot.avatar || '' }, 's52')}
       <div class="bot-info">
-        <b>${esc(bot.name || bot.tag)}<span class="owner-badge bot">BOT</span></b>
+        <b>${esc(bot.name || bot.tag)}${bot.isBot !== false ? '<span class="owner-badge bot">BOT</span>' : '<span class="owner-badge bot" style="background:#1f9d6b">BRAND</span>'}</b>
         <span class="bot-tag">@${esc(bot.tag)}</span>
         <code class="bot-token">${esc(bot.token)}</code>
         <div class="bot-actions">
+          <button class="btn sm" data-act="bot-switch" data-id="${esc(bot.id)}">Switch to account</button>
           <button class="btn ghost sm" data-act="bot-avatar-pick" data-id="${esc(bot.id)}">${bot.avatar ? 'Change picture' : 'Set picture'}</button>
           ${bot.avatar ? `<button class="btn ghost sm" data-act="bot-avatar-remove" data-id="${esc(bot.id)}">Remove picture</button>` : ''}
           <button class="btn ghost sm" data-act="bot-rename" data-id="${esc(bot.id)}">Rename</button>
@@ -5115,22 +5131,23 @@ function pageBots() {
           <button class="btn red sm" data-act="bot-delete" data-id="${esc(bot.id)}">Delete</button>
         </div>
       </div>
-    </div>`).join('') : '<p class="mut" style="margin:0">You don’t have any bots yet.</p>';
-  return `<h2 class="ph2">Bots</h2>
-    <div class="card pad"><h3>Create a bot</h3><p class="mut" style="margin-top:0">A bot is an account you own that signs in with a token instead of a password. It can send and receive messages, join groups and upload files, exactly like you. Everyone sees a BOT badge next to its name. You can have up to 3 bots, each with its own tag.</p>
+    </div>`).join('') : '<p class="mut" style="margin:0">You don’t have any bots or brand accounts yet.</p>';
+  return `<h2 class="ph2">Bots &amp; brand accounts</h2>
+    <div class="card pad"><h3>Create a linked account</h3><p class="mut" style="margin-top:0">A bot is a linked account that signs in with a token instead of a password and shows a BOT badge. A brand account works the same way but has no BOT badge, so it looks like a normal account. Switch to a linked account to use it: join servers, add friends, post as it and change its settings. You can have up to 3 bots and 3 brand accounts.</p>
       <div class="bot-create">
-        <div><label class="fl">Tag</label><input class="input" id="botTag" maxlength="32" placeholder="helperbot" ${atLimit ? 'disabled' : ''}></div>
-        <div><label class="fl">Display name (optional)</label><input class="input" id="botName" maxlength="32" placeholder="Helper" ${atLimit ? 'disabled' : ''}></div>
-        <button class="btn" data-act="bot-create" ${atLimit ? 'disabled' : ''}>Create bot</button>
+        <div><label class="fl">Tag</label><input class="input" id="botTag" maxlength="32" placeholder="helperbot"></div>
+        <div><label class="fl">Display name (optional)</label><input class="input" id="botName" maxlength="32" placeholder="Helper"></div>
+        <div><label class="fl">Type</label><select class="input" id="botKind"><option value="bot">Bot (BOT badge)</option><option value="brand">Brand account (no badge)</option></select></div>
+        <button class="btn" data-act="bot-create">Create</button>
       </div>
       <div class="note" id="botNote"></div>
-      ${atLimit ? '<p class="bot-note">You have reached the 3-bot limit. Delete one to create another.</p>' : ''}
+      <p class="bot-note">You have ${botsCount} of 3 bots and ${brandsCount} of 3 brand accounts.</p>
     </div>
-    <h3 class="h3">My bots</h3>
+    <h3 class="h3">My linked accounts</h3>
     <div class="card pad"><div class="bot-list">${rows}</div></div>
-    <div class="card pad"><h3>Good to know</h3><p class="mut" style="margin:0">A bot cannot create bots. Everything a bot posts carries its own name and the BOT badge. If you delete your account, your bots go with it. Bot tokens are sent as <code>Authorization: Bearer ocbot_…</code> on API requests.</p>
+    <div class="card pad"><h3>Good to know</h3><p class="mut" style="margin:0 0 8px">A linked account cannot create other linked accounts. Each one is just like a normal account, but it is tied to your main account and signs in with a token. Bots show a BOT badge; brand accounts do not. If you delete your main account, its linked accounts go with it. Send tokens as <code>Authorization: Bearer ocbot_…</code> on API requests.</p>
       <label class="fl">API base URL</label><code class="bot-token">${esc(location.origin)}/api</code>
-      <p class="bot-note">Bots use the OpenChat REST API directly; they cannot sign in to the website.</p>
+      <p class="bot-note">Use the account switcher or the Switch button to act as a linked account. While switched, you can join servers, chat and change settings just like your own account.</p>
     </div>`;
 }
 async function loadBots(force) {
@@ -5147,11 +5164,12 @@ function refreshBots() { S.botsLoaded = true; if (S.set && S.set.page === 'bots'
 async function createBot() {
   const tag = ($('#botTag')?.value || '').trim();
   const name = ($('#botName')?.value || '').trim();
+  const kind = $('#botKind')?.value === 'brand' ? 'brand' : 'bot';
   const note = $('#botNote');
-  if (!tag) { if (note) { note.className = 'note err'; note.textContent = 'Choose a tag for your bot.'; } return; }
-  const j = await api('/api/account/bots', { method: 'POST', body: { tag, name } });
-  if (!j.success) { if (note) { note.className = 'note err'; note.textContent = j.message || 'Could not create bot.'; } return; }
-  S.bots = [ ...(S.bots || []), j.bot ]; refreshBots(); toast('Bot created');
+  if (!tag) { if (note) { note.className = 'note err'; note.textContent = 'Choose a tag for your linked account.'; } return; }
+  const j = await api('/api/account/bots', { method: 'POST', body: { tag, name, kind } });
+  if (!j.success) { if (note) { note.className = 'note err'; note.textContent = j.message || 'Could not create it.'; } return; }
+  S.bots = [ ...(S.bots || []), j.bot ]; refreshBots(); toast(kind === 'brand' ? 'Brand account created' : 'Bot created');
 }
 function botRename(id) {
   const bot = botById(id); if (!bot) return;
@@ -5204,18 +5222,22 @@ function botApiHelp(id) {
   const bot = botById(id); if (!bot) return;
   const base = location.origin + '/api';
   modal(`<h2>@${esc(bot.tag)} API</h2>
-    <p class="mut" style="margin:0 0 10px">Send this token as a Bearer token on every request. Bots cannot sign in to the website. Messages are text only.</p>
+    <p class="mut" style="margin:0 0 10px">${bot.isBot === false ? 'This brand account' : 'This bot'} signs in with this token as a normal account. Send it as a Bearer token on every request. You can also switch to it in the app and use it like any account.</p>
     <label>Token</label><code class="bot-token">${esc(bot.token)}</code>
     <label style="margin-top:12px">Base URL</label><code class="bot-token">${esc(base)}</code>
     <label style="margin-top:12px">Endpoints</label>
-    <code class="bot-token">GET  ${esc(base)}/chat/channels
+    <code class="bot-token">GET  ${esc(base)}/auth/me
+GET  ${esc(base)}/chat/channels
 GET  ${esc(base)}/chat/messages?channel=general
 POST ${esc(base)}/chat/messages
+GET  ${esc(base)}/servers
+POST ${esc(base)}/servers/SERVER_ID/join
+PATCH ${esc(base)}/account/profile
 GET  ${esc(base)}/friends
 GET  ${esc(base)}/dm/messages?with=ACCOUNT_ID
 POST ${esc(base)}/dm/messages
 GET  ${esc(base)}/groups</code>
-    <p class="bot-note">Send JSON like {"content":"Hello!"} for channels, or {"to":"ACCOUNT_ID","content":"Hi"} for DMs. Your owner's friends and groups apply.</p>
+    <p class="bot-note">Send JSON like {"content":"Hello!"} for channels, or {"to":"ACCOUNT_ID","content":"Hi"} for DMs. Send {"status":"dnd"} to /account/profile to change settings. It has its own friends, servers and profile, and stays linked to your main account.</p>
     <div class="btns"><button class="btn ghost" data-close>Close</button><button class="btn" id="bcopy">Copy token</button></div>`);
   const m = $('.modal'); if (m) $('#bcopy', m).onclick = () => copyText(bot.token, 'Bot token copied');
 }
@@ -6098,6 +6120,7 @@ document.addEventListener('click', async e => {
     case 'bot-delete': await botDelete(id); break;
     case 'bot-copy-token': await botCopyToken(id); break;
     case 'bot-signin': botApiHelp(id); break;
+    case 'bot-switch': botSwitch(id); break;
     case 'reveal-email': S.set.revealed = !S.set.revealed; renderSettings(false); break;
     case 'copy-id': try { await navigator.clipboard.writeText(S.me.id); toast('User ID copied'); } catch { toast('Could not copy.'); } break;
     case 'pw-save': changePassword(); break;
