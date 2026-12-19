@@ -54,7 +54,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -412,7 +411,8 @@ fun ServerSheet(state: AppState, server: UserServer, onDismiss: () -> Unit) {
                     contentAlignment = Alignment.Center,
                 ) {
                     val dataIcon = decodeDataImage(icon)
-                    val urlIcon = if (icon?.isNotBlank() == true && !icon.startsWith("data:")) state.api.absoluteUrl(icon) else null
+                    val ic = icon
+                    val urlIcon = if (!ic.isNullOrBlank() && !ic.startsWith("data:")) state.api.absoluteUrl(ic) else null
                     when {
                         dataIcon != null -> androidx.compose.foundation.Image(bitmap = dataIcon, contentDescription = server.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
                         urlIcon != null -> SubcomposeAsyncImage(model = urlIcon, contentDescription = server.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
