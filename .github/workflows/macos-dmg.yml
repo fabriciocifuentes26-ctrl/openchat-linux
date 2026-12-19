@@ -25,10 +25,10 @@ jobs:
       - name: Ensure python3 with tkinter
         run: |
           set -euo pipefail
-          if ! python3 -c "import tkinter" 2>/dev/null; then
-            brew install python-tk@3.13 || brew install python-tk@3.12 || brew install python-tk || true
+          if ! /opt/homebrew/bin/python3.13 -c "import tkinter" 2>/dev/null; then
+            brew install python-tk@3.13
           fi
-          python3 -c "import tkinter; print('tkinter ok')"
+          /opt/homebrew/bin/python3.13 -c "import tkinter; print('tkinter ok')"
 
       - name: Build app bundle and DMG
         run: |
@@ -40,7 +40,7 @@ jobs:
           cat > "$APP/Contents/MacOS/OpenChat" <<'SH'
           #!/bin/bash
           DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
-          for PY in /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
+          for PY in /opt/homebrew/bin/python3.13 /opt/homebrew/bin/python3 /usr/local/bin/python3 /usr/bin/python3; do
             if [ -x "$PY" ] && "$PY" -c "import tkinter" >/dev/null 2>&1; then
               exec "$PY" "$DIR/openchat_mac.py" "$@"
             fi
