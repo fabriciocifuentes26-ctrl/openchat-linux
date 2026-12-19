@@ -62,6 +62,7 @@ struct HomeView: View {
 // ---------- server rail ----------
 struct ServerRail: View {
     @EnvironmentObject var state: AppState
+    @State private var showCreateJoin = false
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -83,10 +84,13 @@ struct ServerRail: View {
                         selected: state.view == .server && state.activeServerId == server.id,
                         action: { state.selectServer(id: server.id) }
                     ) {
-                        Text(server.letter)
-                            .font(.system(size: 18, weight: .heavy))
-                            .foregroundColor(.white)
+                        ServerIconView(icon: server.icon, name: server.name, size: 40)
                     }
+                }
+                RailButton(selected: false, action: { showCreateJoin = true }) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 18, weight: .bold))
+                        .foregroundColor(Oc.muted)
                 }
                 Rectangle()
                     .fill(Oc.line)
@@ -111,6 +115,76 @@ struct ServerRail: View {
             }
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity)
+        }
+        .sheet(isPresented: $showCreateJoin) {
+            CreateJoinSheet().environmentObject(state)
+        }
+    }
+}
+
+struct CreateJoinSheet: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var about = ""
+    @State private var invite = ""
+    @State private var error: String? = nil
+    @State private var busy = false
+
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let err = error {
+                        NoticeBanner(text: err)
+                    }
+                    Text("CREATE A SERVER")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Oc.muted)
+                    OcField(label: "Name", text: $name, placeholder: "Server name", caps: .words)
+                    OcField(label: "Description", text: $about, placeholder: "What is it about?", caps: .sentences)
+                    PrimaryButton(title: "Create server", busy: busy) {
+                        if busy { return }
+                        busy = true
+                        error = nil
+                        let n = name
+                        let d = about
+                        Task {
+                            let err = await state.createServer(name: n.trimmingCharacters(in: .whitespacesAndNewlines), description: d)
+                            busy = false
+                            error = err
+                            if err == nil { dismiss() }
+                        }
+                    }
+                    Rectangle().fill(Oc.lineSoft).frame(height: 1).padding(.vertical, 6)
+                    Text("JOIN WITH AN INVITE CODE")
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Oc.muted)
+                    OcField(label: "Invite code", text: $invite, placeholder: "Paste invite code")
+                    PrimaryButton(title: "Join server", busy: busy) {
+                        if busy { return }
+                        busy = true
+                        error = nil
+                        let code = invite.trimmingCharacters(in: .whitespacesAndNewlines)
+                        Task {
+                            let err = await state.joinInvite(code: code)
+                            busy = false
+                            error = err
+                            if err == nil { dismiss() }
+                        }
+                    }
+                }
+                .padding(14)
+            }
+            .background(Oc.bg.ignoresSafeArea())
+            .navigationTitle("Add a server")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Close") { dismiss() }
+                        .foregroundColor(Oc.muted)
+                }
+            }
         }
     }
 }
@@ -150,6 +224,14 @@ struct RailButton<Content: View>: View {
 // ---------- channel sidebar ----------
 struct ChannelSidebar: View {
     @EnvironmentObject var state: AppState
+    @State private var showServerSettings = false
+
+    private var activeIcon: String? {
+        if let id = state.activeServerId, let srv = state.userServers.first(where: { $0.id == id }) {
+            return srv.icon
+        }
+        return state.serverConfig.icon
+    }
 
     private var groups: [ChannelGroup] {
         var order: [String] = []
@@ -166,22 +248,38 @@ struct ChannelSidebar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(state.activeServerName)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundColor(Oc.text)
-                    .lineLimit(1)
-                if !state.activeServerDescription.isEmpty {
-                    Text(state.activeServerDescription)
-                        .font(.system(size: 12))
-                        .foregroundColor(Oc.muted)
-                        .lineLimit(2)
+            HStack(spacing: 10) {
+                ServerIconView(icon: activeIcon, name: state.activeServerName, size: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(state.activeServerName)
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundColor(Oc.text)
+                        .lineLimit(1)
+                    if !state.activeServerDescription.isEmpty {
+                        Text(state.activeServerDescription)
+                            .font(.system(size: 12))
+                            .foregroundColor(Oc.muted)
+                            .lineLimit(2)
+                    }
                 }
+                Spacer(minLength: 0)
+                Button {
+                    showServerSettings = true
+                } label: {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundColor(Oc.muted)
+                        .frame(width: 30, height: 30)
+                }
+                .buttonStyle(.plain)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 14)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 12)
             .background(Oc.sidebar)
+            .sheet(isPresented: $showServerSettings) {
+                ServerSettingsSheet(serverId: state.activeServerId).environmentObject(state)
+            }
 
             Rectangle().fill(Oc.lineSoft).frame(height: 1)
 
@@ -284,6 +382,7 @@ struct FriendsPanel: View {
     @State private var query = ""
     @State private var addBusy = false
     @State private var addError: String? = nil
+    @State private var profileUser: User? = nil
 
     var body: some View {
         ScrollView {
@@ -353,6 +452,9 @@ struct FriendsPanel: View {
             }
             .padding(14)
         }
+        .sheet(item: $profileUser) { user in
+            ProfileSheet(user: user).environmentObject(state)
+        }
     }
 
     private func sectionLabel(_ text: String) -> some View {
@@ -379,33 +481,39 @@ struct FriendsPanel: View {
     }
 
     private func friendRow(_ user: User, pending: Bool) -> some View {
-        Button {
-            if !pending { state.openDm(user) }
-        } label: {
-            HStack(spacing: 10) {
-                ZStack(alignment: .bottomTrailing) {
-                    AvatarView(name: user.name, size: 40)
-                    Circle()
-                        .fill(user.isOnline ? Oc.green : Oc.mutedDark)
-                        .frame(width: 11, height: 11)
-                        .overlay(Circle().stroke(Oc.bg, lineWidth: 2))
-                        .offset(x: 2, y: 2)
+        HStack(spacing: 10) {
+            ZStack(alignment: .bottomTrailing) {
+                Button {
+                    profileUser = user
+                } label: {
+                    UserAvatar(user: user, size: 40)
                 }
-                VStack(alignment: .leading, spacing: 1) {
+                .buttonStyle(.plain)
+                Circle()
+                    .fill(user.isOnline ? Oc.green : Oc.mutedDark)
+                    .frame(width: 11, height: 11)
+                    .overlay(Circle().stroke(Oc.bg, lineWidth: 2))
+                    .offset(x: 2, y: 2)
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 5) {
                     Text(user.name)
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(Oc.text)
-                    Text(user.customStatus.isEmpty ? user.handle : user.customStatus)
-                        .font(.system(size: 12))
-                        .foregroundColor(Oc.muted)
-                        .lineLimit(1)
+                    BadgesRow(user: user)
                 }
-                Spacer()
-                if pending {
-                    Text("Pending")
-                        .font(.system(size: 12))
-                        .foregroundColor(Oc.muted)
-                } else if state.unreadDmCount(user.id) > 0 {
+                Text(user.customStatus.isEmpty ? user.handle : user.customStatus)
+                    .font(.system(size: 12))
+                    .foregroundColor(Oc.muted)
+                    .lineLimit(1)
+            }
+            Spacer()
+            if pending {
+                Text("Pending")
+                    .font(.system(size: 12))
+                    .foregroundColor(Oc.muted)
+            } else {
+                if state.unreadDmCount(user.id) > 0 {
                     Text("\(state.unreadDmCount(user.id))")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(.white)
@@ -414,17 +522,32 @@ struct FriendsPanel: View {
                         .background(Oc.red)
                         .clipShape(Capsule())
                 }
+                Button {
+                    state.openDm(user)
+                } label: {
+                    Image(systemName: "bubble.left.fill")
+                        .font(.system(size: 14))
+                        .foregroundColor(.white)
+                        .frame(width: 32, height: 32)
+                        .background(state.accent)
+                        .cornerRadius(8)
+                }
+                .buttonStyle(.plain)
             }
-            .padding(10)
-            .background(Oc.sidebar)
-            .cornerRadius(10)
         }
-        .buttonStyle(.plain)
+        .padding(10)
+        .background(Oc.sidebar)
+        .cornerRadius(10)
     }
 
     private func friendRequestRow(_ user: User) -> some View {
         HStack(spacing: 10) {
-            AvatarView(name: user.name, size: 40)
+            Button {
+                profileUser = user
+            } label: {
+                UserAvatar(user: user, size: 40)
+            }
+            .buttonStyle(.plain)
             VStack(alignment: .leading, spacing: 1) {
                 Text(user.name)
                     .font(.system(size: 15, weight: .semibold))
@@ -458,6 +581,7 @@ struct FriendsPanel: View {
 struct DiscoverPanel: View {
     @EnvironmentObject var state: AppState
     @State private var joining: String? = nil
+    @State private var profileUser: User? = nil
 
     var body: some View {
         ScrollView {
@@ -488,14 +612,7 @@ struct DiscoverPanel: View {
                 } else {
                     ForEach(state.discoverServers) { server in
                         HStack(alignment: .top, spacing: 10) {
-                            Circle()
-                                .fill(avatarColor(server.name + server.id))
-                                .frame(width: 40, height: 40)
-                                .overlay(
-                                    Text(server.letter)
-                                        .font(.system(size: 16, weight: .bold))
-                                        .foregroundColor(.white)
-                                )
+                            ServerIconView(icon: server.icon, name: server.name, size: 40)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(server.name)
                                     .font(.system(size: 15, weight: .semibold))
@@ -529,9 +646,78 @@ struct DiscoverPanel: View {
                         .background(Oc.sidebar)
                         .cornerRadius(10)
                     }
+                    if !state.discoverPeople.isEmpty {
+                        Text("PEOPLE")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(Oc.muted)
+                            .padding(.top, 6)
+                        ForEach(state.discoverPeople.filter { $0.id != state.me?.id }) { person in
+                            HStack(spacing: 10) {
+                                Button {
+                                    profileUser = person
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        UserAvatar(user: person, size: 38)
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(person.name)
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundColor(Oc.text)
+                                            Text(person.handle)
+                                                .font(.system(size: 11))
+                                                .foregroundColor(Oc.muted)
+                                        }
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                                Spacer()
+                                if state.friends.contains(where: { $0.id == person.id }) {
+                                    Button("Message") { state.openDm(person) }
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .background(state.accent)
+                                        .cornerRadius(8)
+                                } else if state.incoming.contains(where: { $0.id == person.id }) {
+                                    Button("Accept") {
+                                        Task { await state.acceptFriend(person.id) }
+                                    }
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Oc.green)
+                                    .cornerRadius(8)
+                                } else if !state.outgoing.contains(where: { $0.id == person.id }) {
+                                    Button("Add friend") {
+                                        Task {
+                                            if let err = await state.addFriend(person.username) {
+                                                state.showToast(err)
+                                            } else {
+                                                state.showToast("Friend request sent")
+                                                await state.refreshDiscover()
+                                            }
+                                        }
+                                    }
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Oc.blurple)
+                                    .cornerRadius(8)
+                                }
+                            }
+                            .padding(10)
+                            .background(Oc.sidebar)
+                            .cornerRadius(10)
+                        }
+                    }
                 }
             }
             .padding(14)
+        }
+        .sheet(item: $profileUser) { user in
+            ProfileSheet(user: user).environmentObject(state)
         }
     }
 

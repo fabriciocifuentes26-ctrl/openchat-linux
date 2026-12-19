@@ -20,8 +20,16 @@ final class AppState: ObservableObject {
 
     // ---------- preferences ----------
     @Published var accentHex = "#5865F2"
+    @Published var animationsEnabled = true
+    @Published var compactChat = false
     @Published var tab: MainTab = .home
     @Published var view: HomeMode = .server
+
+    // ---------- accounts / members / bots ----------
+    @Published var savedAccounts: [SavedAccount] = []
+    @Published var members: [User] = []
+    @Published var bots: [Bot] = []
+    @Published var discoverPeople: [User] = []
 
     // ---------- navigation / data ----------
     @Published var serverConfig = ServerConfig()
@@ -99,6 +107,23 @@ final class AppState: ObservableObject {
         }
         let savedAccent = defaults.string(forKey: "accent") ?? "#5865F2"
         if !savedAccent.isEmpty { accentHex = savedAccent }
+        if defaults.object(forKey: "animations") != nil {
+            animationsEnabled = defaults.bool(forKey: "animations")
+        }
+        if defaults.object(forKey: "compactChat") != nil {
+            compactChat = defaults.bool(forKey: "compactChat")
+        }
+        if let raw = defaults.data(forKey: "accounts"),
+           let arr = (try? JSONSerialization.jsonObject(with: raw)) as? [Any] {
+            savedAccounts = arr.compactMap { $0 as? JObj }.map { SavedAccount.parse($0) }
+        }
+        if token.isEmpty, let first = savedAccounts.first, !first.token.isEmpty {
+            token = first.token
+            if let raw = defaults.data(forKey: "user"),
+               let obj = (try? JSONSerialization.jsonObject(with: raw)) as? JObj {
+                me = User.parse(obj)
+            }
+        }
 
         api.token = token
         api.accountId = me?.id ?? ""
@@ -143,7 +168,58 @@ final class AppState: ObservableObject {
         tab = .home
         view = .server
         persistSession()
+        rememberAccount(token: newToken, user: user)
         startSession()
+    }
+
+    private func rememberAccount(token newToken: String, user: User) {
+        var accounts = savedAccounts.filter { $0.id != user.id && $0.token != newToken }
+        var acc = SavedAccount()
+        acc.id = user.id
+        acc.token = newToken
+        acc.username = user.username
+        acc.displayName = user.displayName
+        acc.avatar = user.avatar
+        accounts.insert(acc, at: 0)
+        savedAccounts = Array(accounts.prefix(10))
+        saveAccounts()
+    }
+
+    private func saveAccounts() {
+        let raw = savedAccounts.map { $0.dict }
+        if let data = try? JSONSerialization.data(withJSONObject: raw) {
+            defaults.set(data, forKey: "accounts")
+        }
+    }
+
+    func switchAccount(_ account: SavedAccount) {
+        guard !account.token.isEmpty else { return }
+        Task {
+            let probe = ApiClient(deviceId: api.deviceId)
+            probe.token = account.token
+            probe.accountId = account.id
+            let res = await probe.me()
+            if res.success, let j = dictV(res.json["user"]) {
+                self.signIn(token: account.token, user: User.parse(j))
+                self.showToast("Switched to \(User.parse(j).name)")
+            } else {
+                self.showToast(res.message.isEmpty ? "Could not switch account." : res.message)
+            }
+        }
+    }
+
+    func addAnotherAccount() {
+        clearSession()
+    }
+
+    func setAnimations(_ on: Bool) {
+        animationsEnabled = on
+        defaults.set(on, forKey: "animations")
+    }
+
+    func setCompactChat(_ on: Bool) {
+        compactChat = on
+        defaults.set(on, forKey: "compactChat")
     }
 
     private func clearSession() {
@@ -567,6 +643,7 @@ final class AppState: ObservableObject {
         let res = await api.discover()
         if res.success {
             discoverServers = arrDict(res.json["servers"]).map { UserServer.parse($0) }
+            discoverPeople = arrDict(res.json["people"]).map { User.parse($0) }
             discoverLoaded = true
         } else {
             showToast(res.message)
@@ -602,6 +679,293 @@ final class AppState: ObservableObject {
             return nil
         }
         return res.message.isEmpty ? "Could not save the profile." : res.message
+    }
+
+    func updateProfileFull(displayName: String, username: String, bio: String, customStatus: String, status: String, banner: String?, avatarOutline: String) async -> String? {
+        var body: JObj = [
+            "displayName": displayName,
+            "username": username,
+            "bio": bio,
+            "customStatus": customStatus,
+            "status": status,
+            "avatarOutline": avatarOutline,
+        ]
+        if let b = banner, !b.isEmpty { body["banner"] = b } else { body["banner"] = NSNull() }
+        let res = await api.patchProfile(body)
+        if res.success, let j = dictV(res.json["user"]) {
+            me = User.parse(j)
+            api.accountId = me?.id ?? ""
+            persistSession()
+            if let m = me { rememberAccount(token: token, user: m) }
+            showToast("Profile saved")
+            return nil
+        }
+        return res.message.isEmpty ? "Could not save the profile." : res.message
+    }
+
+    func uploadAvatar(_ dataUrl: String?) async -> String? {
+        let res = await api.uploadAvatar(data: dataUrl)
+        if res.success, let j = dictV(res.json["user"]) {
+            me = User.parse(j)
+            if let m = me { rememberAccount(token: token, user: m) }
+            persistSession()
+            showToast(dataUrl == nil ? "Profile picture removed" : "Profile picture updated")
+            return nil
+        }
+        return res.message.isEmpty ? "Could not update the picture." : res.message
+    }
+
+    func uploadBanner(_ dataUrl: String?) async -> String? {
+        let res = await api.uploadBanner(data: dataUrl)
+        if res.success, let j = dictV(res.json["user"]) {
+            me = User.parse(j)
+            persistSession()
+            showToast(dataUrl == nil ? "Banner removed" : "Banner updated")
+            return nil
+        }
+        return res.message.isEmpty ? "Could not update the banner." : res.message
+    }
+
+    // ---------- members / servers extras ----------
+    func loadMembers(serverId: String?) async {
+        let res = await api.members(serverId: serverId)
+        if res.success {
+            members = arrDict(res.json["members"]).map { User.parse($0) }
+        }
+    }
+
+    func createServer(name: String, description: String) async -> String? {
+        let res = await api.createServer(name: name, description: description)
+        if res.success {
+            await loadServers()
+            showToast("Server created")
+            return nil
+        }
+        return res.message.isEmpty ? "Could not create the server." : res.message
+    }
+
+    func updateServer(id: String, body: JObj) async -> String? {
+        let res = await api.updateServer(id: id, body: body)
+        if res.success {
+            await loadServers()
+            showToast("Server saved")
+            return nil
+        }
+        return res.message.isEmpty ? "Could not save the server." : res.message
+    }
+
+    func leaveServer(id: String) async {
+        let res = await api.leaveServer(id: id)
+        if res.success {
+            await loadServers()
+            selectServer(id: nil)
+            showToast("Left the server")
+        } else {
+            showToast(res.message)
+        }
+    }
+
+    func deleteServer(id: String) async {
+        let res = await api.deleteServer(id: id)
+        if res.success {
+            await loadServers()
+            selectServer(id: nil)
+            showToast("Server deleted")
+        } else {
+            showToast(res.message)
+        }
+    }
+
+    func joinInvite(code: String) async -> String? {
+        let res = await api.joinInvite(code: code)
+        if res.success {
+            await loadServers()
+            showToast("Joined the server")
+            return nil
+        }
+        return res.message.isEmpty ? "Could not join the server." : res.message
+    }
+
+    // ---------- bots ----------
+    func loadBots() async {
+        let res = await api.bots()
+        if res.success {
+            bots = arrDict(res.json["bots"]).map { Bot.parse($0) }
+        }
+    }
+
+    func createBot(tag: String, name: String, isBot: Bool) async -> String? {
+        let res = await api.createBot(tag: tag, name: name, isBot: isBot)
+        if res.success {
+            await loadBots()
+            showToast("Created @\(tag)")
+            return nil
+        }
+        return res.message.isEmpty ? "Could not create the account." : res.message
+    }
+
+    func deleteBot(id: String) async {
+        let res = await api.deleteBot(id: id)
+        if res.success { await loadBots() } else { showToast(res.message) }
+    }
+
+    func switchToBot(_ bot: Bot) async {
+        let res = await api.botSignin(id: bot.id)
+        if res.success, let t = optStr(res.json["token"]) {
+            var acc = SavedAccount()
+            acc.id = bot.id
+            acc.token = t
+            acc.username = bot.tag
+            acc.displayName = bot.name
+            acc.avatar = bot.avatar
+            let probe = ApiClient(deviceId: api.deviceId)
+            probe.token = t
+            let meRes = await probe.me()
+            if meRes.success, let j = dictV(meRes.json["user"]) {
+                signIn(token: t, user: User.parse(j))
+                showToast("Switched to \(bot.name)")
+            } else {
+                signIn(token: t, user: User())
+            }
+        } else {
+            showToast(res.message.isEmpty ? "Could not switch to that account." : res.message)
+        }
+    }
+
+    // ---------- message actions ----------
+    func react(_ message: ChatMessage, emoji: String) async {
+        guard let target = activeChat else { return }
+        let res: ApiResult
+        if target.dm {
+            res = await api.patchDm(id: message.id, with: target.id, body: ["reaction": emoji])
+        } else {
+            res = await api.patchMessage(id: message.id, channel: target.id, body: ["reaction": emoji])
+        }
+        if res.success { await loadMessages(reset: false, silent: true) } else { showToast(res.message) }
+    }
+
+    func editMessage(_ message: ChatMessage, newContent: String) async {
+        guard let target = activeChat else { return }
+        let res: ApiResult
+        if target.dm {
+            res = await api.patchDm(id: message.id, with: target.id, body: ["content": newContent])
+        } else {
+            res = await api.patchMessage(id: message.id, channel: target.id, body: ["content": newContent])
+        }
+        if res.success { await loadMessages(reset: false, silent: true) } else { showToast(res.message) }
+    }
+
+    func deleteMessage(_ message: ChatMessage) async {
+        guard let target = activeChat else { return }
+        let res: ApiResult
+        if target.dm {
+            res = await api.deleteDm(id: message.id, with: target.id)
+        } else {
+            res = await api.deleteMessage(id: message.id, channel: target.id)
+        }
+        if res.success { await loadMessages(reset: false, silent: true) } else { showToast(res.message) }
+    }
+
+    func pinMessage(_ message: ChatMessage) async {
+        guard let target = activeChat else { return }
+        let body: JObj = ["pinned": !message.pinned]
+        let res: ApiResult
+        if target.dm {
+            res = await api.patchDm(id: message.id, with: target.id, body: body)
+        } else {
+            res = await api.patchMessage(id: message.id, channel: target.id, body: body)
+        }
+        if res.success { await loadMessages(reset: false, silent: true) } else { showToast(res.message) }
+    }
+
+    func saveMessage(_ message: ChatMessage) async {
+        guard let target = activeChat else { return }
+        let res = await api.saveMessage(scope: target.dm ? "dm" : "channel", messageId: message.id, channel: target.dm ? nil : target.id, withId: target.dm ? target.id : nil)
+        if res.success {
+            showToast(boolV(res.json["saved"]) ? "Saved to your saved messages" : "Removed from saved messages")
+        } else {
+            showToast(res.message)
+        }
+    }
+
+    func reportMessage(_ message: ChatMessage) async {
+        guard let target = activeChat else { return }
+        let res = await api.reportMessage(scope: target.dm ? "dm" : "channel", messageId: message.id, channel: target.dm ? nil : target.id, withId: target.dm ? target.id : nil, reason: "Other")
+        showToast(res.success ? "Report sent to the OpenChat team" : res.message)
+    }
+
+    func sendMessage(_ text: String, attachment: Attachment?, replyTo: ChatMessage?) async -> Bool {
+        guard let target = activeChat, let currentMe = me else { return false }
+        let content = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if (content.isEmpty && attachment == nil) || sending { return false }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        let tempId = "pending-\(now)"
+        let temp = ChatMessage(id: tempId, ts: now, content: content, author: currentMe, attachment: attachment, pinned: false)
+        pendingMessages.append(temp)
+        sending = true
+        let res: ApiResult
+        if target.dm {
+            res = await api.sendDm(to: target.id, content: content, attachment: attachment, replyToId: replyTo?.id)
+        } else {
+            res = await api.sendMessage(channel: target.id, content: content, attachment: attachment, replyToId: replyTo?.id)
+        }
+        pendingMessages.removeAll { $0.id == tempId }
+        sending = false
+        if res.success {
+            if boolV(res.json["dmRequestSent"]) {
+                dmNeedsRequest = true
+                let note = str(res.json["message"])
+                showToast(note.isEmpty ? "DM request sent. They need to accept it before you can chat." : note)
+            } else {
+                await loadMessages(reset: true)
+            }
+            return true
+        }
+        showToast(res.message)
+        return false
+    }
+
+    func uploadAttachment(name: String, mime: String, data: Data) async -> Attachment? {
+        let res = await api.uploadAttachment(name: name, mime: mime, data: data)
+        if res.success, let j = dictV(res.json["attachment"]) {
+            return Attachment.parse(j)
+        }
+        showToast(res.message.isEmpty ? "Upload failed." : res.message)
+        return nil
+    }
+
+    func sendGiphy(id: String) async {
+        let res = await api.giphySend(id: id)
+        if res.success, let j = dictV(res.json["attachment"]) {
+            let att = Attachment.parse(j)
+            _ = await sendMessage("", attachment: att, replyTo: nil)
+        } else {
+            showToast(res.message.isEmpty ? "GIF failed." : res.message)
+        }
+    }
+
+    func removeFriend(_ id: String) async {
+        let res = await api.removeFriend(id: id)
+        if res.success { await loadFriends(silent: true) } else { showToast(res.message) }
+    }
+
+    func refreshDiscoverPeople() async {
+        let res = await api.discover()
+        if res.success {
+            discoverServers = arrDict(res.json["servers"]).map { UserServer.parse($0) }
+            discoverPeople = arrDict(res.json["people"]).map { User.parse($0) }
+            discoverLoaded = true
+        }
+    }
+
+    func deleteNotification(_ n: NotificationItem) async {
+        notifications.removeAll { $0.id == n.id }
+        _ = await api.deleteNotification(id: n.id)
+    }
+
+    func clearNotifications() async {
+        notifications = []
+        _ = await api.clearNotifications()
     }
 
     // ---------- preferences / toast ----------

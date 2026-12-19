@@ -338,7 +338,13 @@ private fun ServerRail(state: AppState, onHome: () -> Unit, onOpenCreateJoin: ()
                     onClick = { state.selectServer(server.id) },
                     gradient = Brush.linearGradient(listOf(avatarColor(server.name), avatarColor(server.name + server.id).copy(alpha = 0.75f))),
                 ) {
-                    Text(server.letter, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                    val dataIcon = decodeDataImage(server.icon)
+                    val urlIcon = if (server.icon?.isNotBlank() == true && !server.icon.startsWith("data:")) state.api.absoluteUrl(server.icon) else null
+                    when {
+                        dataIcon != null -> androidx.compose.foundation.Image(bitmap = dataIcon, contentDescription = server.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                        urlIcon != null -> SubcomposeAsyncImage(model = urlIcon, contentDescription = server.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                        else -> Text(server.letter, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                    }
                 }
                 if (unread > 0) {
                     Box(

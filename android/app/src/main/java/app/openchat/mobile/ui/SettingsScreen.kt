@@ -66,6 +66,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Save
@@ -257,6 +258,22 @@ private fun SettingsRoot(state: AppState, onClose: () -> Unit, onPage: (String) 
                 }
             }
             Spacer(Modifier.height(12.dp))
+            if (state.accounts.size > 1) {
+                SettingsGroup {
+                    state.accounts.forEach { acc ->
+                        val active = acc.token == state.token
+                        SettingsRow(
+                            Icons.Filled.Person, if (active) "${acc.user.name} (current)" else "Switch to ${acc.user.name}",
+                            "@${acc.user.username}",
+                            onClick = { if (!active) { onClose(); state.switchAccount(acc.token) } },
+                            tint = if (active) OcGreen else LocalAccent.current,
+                        )
+                        DividerLine(color = OcLineSoft)
+                    }
+                    SettingsRow(Icons.Filled.PersonAdd, "Add another account", "Sign in with another username", onClick = { onClose(); state.addAnotherAccount() })
+                }
+                Spacer(Modifier.height(12.dp))
+            }
             SettingsGroup {
                 SettingsRow(Icons.Filled.Logout, "Log out", "Sign out on this phone", onClick = { onClose(); state.logout() }, tint = OcRed)
             }
@@ -527,7 +544,7 @@ private fun ProfilePage(state: AppState) {
     }
 }
 
-private fun imageToDataUrl(context: Context, uri: Uri, targetW: Int, targetH: Int, square: Boolean, format: Bitmap.CompressFormat, quality: Int): String? {
+internal fun imageToDataUrl(context: Context, uri: Uri, targetW: Int, targetH: Int, square: Boolean, format: Bitmap.CompressFormat, quality: Int): String? {
     return runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }

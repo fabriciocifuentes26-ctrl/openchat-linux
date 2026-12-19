@@ -1,5 +1,8 @@
 package app.openchat.mobile.ui
 
+import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -24,6 +27,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -36,6 +40,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -49,13 +54,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil.compose.SubcomposeAsyncImage
 import app.openchat.mobile.AppState
+import app.openchat.mobile.ui.imageToDataUrl
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import app.openchat.mobile.DmRequest
 import app.openchat.mobile.GroupInfo
 import app.openchat.mobile.InviteInfo
@@ -372,6 +384,23 @@ fun ServerSheet(state: AppState, server: UserServer, onDismiss: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    var iconBusy by remember { mutableStateOf(false) }
+    var icon by remember(server.id, server.icon) { mutableStateOf(server.icon) }
+    val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: android.net.Uri? ->
+        if (uri != null) {
+            scope.launch {
+                iconBusy = true
+                val data = withContext(Dispatchers.IO) { imageToDataUrl(context, uri, 256, 256, square = true, format = Bitmap.CompressFormat.PNG, quality = 100) }
+                iconBusy = false
+                if (data == null) state.showToast("Could not read that image.")
+                else {
+                    val res = state.updateServerIcon(server.id, data)
+                    if (res.success) icon = data else state.showToast(res.message)
+                }
+            }
+        }
+    }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState, containerColor = OcBgDeep, contentColor = OcText) {
         Column(
@@ -381,11 +410,31 @@ fun ServerSheet(state: AppState, server: UserServer, onDismiss: () -> Unit) {
                 Box(
                     modifier = Modifier.size(52.dp).clip(RoundedCornerShape(16.dp)).background(Brush.linearGradient(listOf(LocalAccent.current, avatarColor(server.name)))),
                     contentAlignment = Alignment.Center,
-                ) { Text(server.letter, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp) }
+                ) {
+                    val dataIcon = decodeDataImage(icon)
+                    val urlIcon = if (icon?.isNotBlank() == true && !icon.startsWith("data:")) state.api.absoluteUrl(icon) else null
+                    when {
+                        dataIcon != null -> androidx.compose.foundation.Image(bitmap = dataIcon, contentDescription = server.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                        urlIcon != null -> SubcomposeAsyncImage(model = urlIcon, contentDescription = server.name, contentScale = ContentScale.Crop, modifier = Modifier.matchParentSize())
+                        else -> Text(server.letter, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+                    }
+                }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     Text(server.name, color = OcText, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("${server.memberCount} member${if (server.memberCount == 1) "" else "s"} · Owner ${server.ownerName}", color = OcMuted, fontSize = 12.sp)
+                }
+            }
+            if (server.isOwner) {
+                Spacer(Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OcButton(text = "Change picture", icon = Icons.Filled.CameraAlt, kind = OcButtonKind.SECONDARY, height = 36.dp, enabled = !iconBusy, onClick = { iconPicker.launch("image/*") })
+                    if (icon != null) {
+                        OcButton(text = "Remove picture", kind = OcButtonKind.GHOST, height = 36.dp, enabled = !iconBusy, onClick = {
+                            scope.launch { val res = state.updateServerIcon(server.id, null); if (res.success) icon = null else state.showToast(res.message) }
+                        })
+                    }
+                    if (iconBusy) CircularProgressIndicator(color = LocalAccent.current, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
                 }
             }
             if (server.description.isNotBlank()) {

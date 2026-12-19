@@ -37,6 +37,8 @@ class AppState(context: Context) {
         private set
     var booting by mutableStateOf(true)
         private set
+    var accounts by mutableStateOf(loadAccounts())
+        private set
     var needsPasswordChange by mutableStateOf(false)
     var authNotice by mutableStateOf<String?>(null)
     var toast by mutableStateOf<String?>(null)
@@ -161,6 +163,46 @@ class AppState(context: Context) {
 
     fun dismissToast() { toast = null }
 
+    // ---------- saved accounts (switch without typing the password again) ----------
+    private fun loadAccounts(): List<SavedAccount> {
+        val raw = prefs.getString("accounts", null) ?: return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val t = o.optString("token")
+                val u = o.optJSONObject("user")?.toUser() ?: return@mapNotNull null
+                if (t.isBlank()) null else SavedAccount(t, u)
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveAccounts(list: List<SavedAccount>) {
+        accounts = list
+        val arr = org.json.JSONArray()
+        list.forEach { a -> arr.put(JSONObject().put("token", a.token).put("user", userToJson(a.user))) }
+        prefs.edit().putString("accounts", arr.toString()).apply()
+    }
+
+    private fun rememberAccount(t: String, u: User) {
+        if (t.isBlank()) return
+        saveAccounts(listOf(SavedAccount(t, u)) + accounts.filter { it.user.id != u.id && it.token != t })
+    }
+
+    fun switchAccount(token: String) {
+        val acc = accounts.firstOrNull { it.token == token } ?: return
+        pollJob?.cancel(); pollJob = null
+        this.token = acc.token
+        me = acc.user
+        authNotice = null
+        needsPasswordChange = acc.user.mustChangePassword
+        rememberUsers(listOf(acc.user))
+        persistSession()
+        startSession()
+    }
+
+    fun addAnotherAccount() { clearSession() }
+
     private suspend fun net(block: () -> ApiResponse): ApiResponse = withContext(Dispatchers.IO) { block() }
 
     private fun persistSession() {
@@ -210,6 +252,7 @@ class AppState(context: Context) {
         needsPasswordChange = user.mustChangePassword
         rememberUsers(listOf(user))
         persistSession()
+        rememberAccount(newToken, user)
         startSession()
     }
 
@@ -1008,6 +1051,18 @@ class AppState(context: Context) {
         if (res.success) {
             loadServers(silent = true)
             showToast("Server saved")
+        }
+        return res
+    }
+
+    suspend fun updateServerIcon(id: String, icon: String?): ApiResponse {
+        val srv = userServers.firstOrNull { it.id == id }
+        val body = JSONObject().put("name", srv?.name ?: "").put("description", srv?.description ?: "")
+            .put("icon", icon ?: JSONObject.NULL)
+        val res = net { api.updateServer(id, body) }
+        if (res.success) {
+            loadServers(silent = true)
+            showToast(if (icon == null) "Server picture removed" else "Server picture updated")
         }
         return res
     }

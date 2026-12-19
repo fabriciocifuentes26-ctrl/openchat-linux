@@ -19,15 +19,162 @@ struct LogoView: View {
 
 struct AvatarView: View {
     let name: String
+    var avatarUrl: String? = nil
     var size: CGFloat = 36
+    var ring: String = "none"
 
     var body: some View {
+        ZStack {
+            if let url = ApiClient.assetURL(avatarUrl) {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        fallback
+                    }
+                }
+                .frame(width: size, height: size)
+                .clipShape(Circle())
+            } else {
+                fallback
+            }
+        }
+        .frame(width: size, height: size)
+        .overlay(
+            Circle().stroke(ringColor, lineWidth: ring == "none" ? 0 : 2.5)
+        )
+    }
+
+    private var fallback: some View {
         Circle()
             .fill(avatarColor(name))
             .frame(width: size, height: size)
             .overlay(
                 Text(initialOf(name))
                     .font(.system(size: size * 0.4, weight: .bold))
+                    .foregroundColor(.white)
+            )
+    }
+
+    private var ringColor: Color {
+        if ring == "none" { return .clear }
+        if ring.hasPrefix("#") { return Color(hexString: ring) }
+        switch ring {
+        case "rainbow", "aurora": return Color(hex: 0x7C5CFF)
+        case "gold": return Color(hex: 0xF0B232)
+        case "rose": return Color(hex: 0xEB459E)
+        case "ocean": return Color(hex: 0x4F8CFF)
+        case "neon-pink": return Color(hex: 0xFF5FD2)
+        case "neon-green": return Color(hex: 0x3DDC97)
+        case "fire": return Color(hex: 0xFF7A18)
+        case "ice": return Color(hex: 0x9BE7FF)
+        case "galaxy": return Color(hex: 0x8B5CF6)
+        case "pulse", "dashed": return Color(hex: 0x5865F2)
+        default: return .clear
+        }
+    }
+}
+
+struct UserAvatar: View {
+    let user: User
+    var size: CGFloat = 36
+    var body: some View {
+        AvatarView(name: user.name, avatarUrl: user.avatar, size: size, ring: user.avatarOutline)
+    }
+}
+
+struct BadgesRow: View {
+    let user: User
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(badgeLabels(user), id: \.self) { label in
+                Text(label)
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(badgeColor(label))
+                    .cornerRadius(4)
+            }
+        }
+    }
+
+    private func badgeColor(_ label: String) -> Color {
+        switch label {
+        case "OWNER": return Color(hex: 0x1685E8)
+        case "ADMIN": return Color(hex: 0x7C5CFF)
+        case "BUG HUNTER": return Color(hex: 0x3DDC97)
+        case "BOT": return Color(hex: 0x5865F2)
+        case "BRAND": return Color(hex: 0xEB459E)
+        default: return Color(hex: 0x2B3245)
+        }
+    }
+}
+
+struct ProfileBannerView: View {
+    let imageUrl: String?
+    let colorHex: String?
+    var height: CGFloat = 110
+
+    var body: some View {
+        ZStack {
+            if let url = ApiClient.assetURL(imageUrl) {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        gradient
+                    }
+                }
+            } else {
+                gradient
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: height)
+        .clipped()
+    }
+
+    private var gradient: some View {
+        LinearGradient(
+            colors: [Color(hexString: colorHex ?? "#7C5CFF"), Color(hex: 0x232470)],
+            startPoint: .topLeading,
+            endPoint: .bottomTrailing
+        )
+    }
+}
+
+struct ServerIconView: View {
+    let icon: String?
+    let name: String
+    var size: CGFloat = 40
+
+    var body: some View {
+        Group {
+            if let url = ApiClient.assetURL(icon) {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image {
+                        image.resizable().scaledToFill()
+                    } else {
+                        fallback
+                    }
+                }
+                .frame(width: size, height: size)
+                .clipShape(RoundedRectangle(cornerRadius: size * 0.28))
+            } else {
+                fallback
+            }
+        }
+        .frame(width: size, height: size)
+    }
+
+    private var fallback: some View {
+        RoundedRectangle(cornerRadius: size * 0.28)
+            .fill(avatarColor(name))
+            .frame(width: size, height: size)
+            .overlay(
+                Text(initialOf(name))
+                    .font(.system(size: size * 0.42, weight: .heavy))
                     .foregroundColor(.white)
             )
     }

@@ -64,9 +64,18 @@ struct User: Identifiable, Equatable {
     var playingGame: String? = nil
     var isOwner = false
     var isAdmin = false
+    var banner: String? = nil
+    var bannerImage: String? = nil
+    var avatarOutline = "none"
+    var createdAt: Int64 = 0
+    var bugHunter: String? = nil
+    var isBot = false
+    var brand = false
+    var ownerId: String? = nil
+    var local = false
 
     var name: String { displayName.isEmpty ? username : displayName }
-    var handle: String { discriminator.isEmpty ? username : "\(username)#\(discriminator)" }
+    var handle: String { discriminator.isEmpty ? "@\(username)" : "@\(username)" }
     var isOnline: Bool { status != "offline" && status != "invisible" }
 
     static func parse(_ j: JObj) -> User {
@@ -83,6 +92,16 @@ struct User: Identifiable, Equatable {
         u.playingGame = optStr(j["playingGame"])
         u.isOwner = boolV(j["isOwner"])
         u.isAdmin = boolV(j["isAdmin"])
+        u.banner = optStr(j["banner"])
+        u.bannerImage = optStr(j["bannerImage"])
+        let ring = str(j["avatarOutline"])
+        u.avatarOutline = ring.isEmpty ? "none" : ring
+        u.createdAt = longV(j["createdAt"])
+        u.bugHunter = optStr(j["bugHunter"])
+        u.isBot = boolV(j["isBot"])
+        u.brand = boolV(j["brand"])
+        u.ownerId = optStr(j["ownerId"])
+        u.local = boolV(j["local"])
         return u
     }
 
@@ -99,8 +118,67 @@ struct User: Identifiable, Equatable {
             "playingGame": playingGame ?? "",
             "isOwner": isOwner,
             "isAdmin": isAdmin,
+            "banner": banner ?? "",
+            "bannerImage": bannerImage ?? "",
+            "avatarOutline": avatarOutline,
+            "createdAt": createdAt,
+            "bugHunter": bugHunter ?? "",
+            "isBot": isBot,
+            "brand": brand,
+            "ownerId": ownerId ?? "",
+            "local": local,
         ]
     }
+}
+
+struct SavedAccount: Identifiable, Equatable {
+    var id = ""
+    var token = ""
+    var username = ""
+    var displayName = ""
+    var avatar: String? = nil
+
+    static func parse(_ j: JObj) -> SavedAccount {
+        var a = SavedAccount()
+        a.id = str(j["id"])
+        a.token = str(j["token"])
+        a.username = str(j["username"])
+        a.displayName = str(j["displayName"])
+        a.avatar = optStr(j["avatar"])
+        return a
+    }
+
+    var dict: JObj { ["id": id, "token": token, "username": username, "displayName": displayName, "avatar": avatar ?? ""] }
+    var name: String { displayName.isEmpty ? username : displayName }
+}
+
+struct Bot: Identifiable, Equatable {
+    var id = ""
+    var tag = ""
+    var name = ""
+    var avatar: String? = nil
+    var token = ""
+    var isBot = true
+
+    static func parse(_ j: JObj) -> Bot {
+        var b = Bot()
+        b.id = str(j["id"])
+        b.tag = str(j["tag"])
+        b.name = str(j["name"])
+        b.avatar = optStr(j["avatar"])
+        b.token = str(j["token"])
+        b.isBot = boolV(j["isBot"])
+        return b
+    }
+}
+
+func badgeLabels(_ u: User) -> [String] {
+    var out: [String] = []
+    if u.isOwner { out.append("OWNER") } else if u.isAdmin { out.append("ADMIN") }
+    if u.bugHunter != nil { out.append("BUG HUNTER") }
+    if u.isBot { out.append("BOT") } else if u.brand { out.append("BRAND") }
+    if u.local { out.append("LOCAL") }
+    return out
 }
 
 struct Channel: Identifiable, Equatable {
@@ -148,6 +226,9 @@ struct UserServer: Identifiable, Equatable {
     var memberCount = 0
     var isOwner = false
     var channels: [Channel] = []
+    var icon: String? = nil
+    var ownerId = ""
+    var ownerName = ""
 
     var letter: String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -163,6 +244,9 @@ struct UserServer: Identifiable, Equatable {
         s.memberCount = intV(j["memberCount"])
         s.isOwner = boolV(j["isOwner"])
         s.channels = arrDict(j["channels"]).map { Channel.parse($0) }
+        s.icon = optStr(j["icon"])
+        s.ownerId = str(j["ownerId"])
+        s.ownerName = str(j["ownerName"])
         return s
     }
 }
@@ -172,8 +256,11 @@ struct Attachment: Equatable {
     var name = "attachment"
     var type = "application/octet-stream"
     var url = ""
+    var size: Int64 = 0
 
     var isImage: Bool { type.hasPrefix("image/") }
+
+    var dict: JObj { ["id": id, "name": name, "type": type, "url": url, "size": size] }
 
     static func parse(_ j: JObj) -> Attachment {
         var a = Attachment()
@@ -183,6 +270,7 @@ struct Attachment: Equatable {
         let type = str(j["type"])
         if !type.isEmpty { a.type = type }
         a.url = str(j["url"])
+        a.size = longV(j["size"])
         return a
     }
 }
@@ -194,6 +282,10 @@ struct ChatMessage: Identifiable, Equatable {
     var author = User()
     var attachment: Attachment? = nil
     var pinned = false
+    var replyToUser = ""
+    var replyToContent = ""
+    var reactions: [String: [String]] = [:]
+    var editedAt: Int64 = 0
 
     var pending: Bool { id.hasPrefix("pending-") }
 
@@ -205,6 +297,16 @@ struct ChatMessage: Identifiable, Equatable {
         if let a = dictV(j["author"]) { m.author = User.parse(a) }
         if let att = dictV(j["attachment"]), !att.isEmpty { m.attachment = Attachment.parse(att) }
         m.pinned = boolV(j["pinned"])
+        if let r = dictV(j["replyTo"]) {
+            m.replyToUser = str(r["username"])
+            m.replyToContent = str(r["content"])
+        }
+        if let raw = dictV(j["reactions"]) {
+            for (emoji, users) in raw {
+                m.reactions[emoji] = arrStr(users)
+            }
+        }
+        m.editedAt = longV(j["editedAt"])
         return m
     }
 }

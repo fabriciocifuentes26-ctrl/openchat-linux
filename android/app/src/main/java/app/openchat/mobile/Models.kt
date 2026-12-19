@@ -259,9 +259,12 @@ data class UserServer(
     val isMember: Boolean = true,
     val canModerate: Boolean = false,
     val channels: List<Channel> = emptyList(),
+    val icon: String? = null,
 ) {
     val letter: String get() = (name.trim().firstOrNull() ?: '?').uppercaseChar().toString()
 }
+
+data class SavedAccount(val token: String, val user: User)
 
 fun JSONObject.toUserServer(): UserServer = UserServer(
     id = s("id"),
@@ -275,6 +278,7 @@ fun JSONObject.toUserServer(): UserServer = UserServer(
     isMember = b("isMember", true),
     canModerate = b("canModerate"),
     channels = arrayObjects("channels").map { it.toChannel() },
+    icon = nullableString("icon"),
 )
 
 data class FriendsData(
