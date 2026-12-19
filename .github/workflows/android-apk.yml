@@ -7,6 +7,14 @@ on:
       - 'android/**'
       - '.github/workflows/android-apk.yml'
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version for release, without the leading v (optional)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -44,3 +52,14 @@ jobs:
         with:
           name: OpenChat-android-apk
           path: out/OpenChat-android.apk
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-v${{ inputs.version }}
+          name: OpenChat Android v${{ inputs.version }}
+          body: |
+            Native Android APK for OpenChat (Kotlin + Jetpack Compose, no WebView).
+          files: out/OpenChat-android.apk
+          fail_on_unmatched_files: true
