@@ -866,7 +866,13 @@ button:active:not(.sw-c){transform:scale(.975)}
 .rbtn.round{border-radius:50%}.rbtn.round:hover{border-radius:14px}
 .rbtn.add{background:transparent;border:2px dashed var(--line);color:var(--accent2)}.rbtn.add svg{width:22px;height:22px;stroke-width:2.4}
 .rbtn.add:hover{border-style:solid;color:var(--text)}
-.rbtn.srv{font-size:16px;letter-spacing:.02em}
+.rbtn.srv{font-size:16px;letter-spacing:.02em;overflow:hidden}.rbtn.srv img{width:100%;height:100%;object-fit:cover;border-radius:inherit;display:block}
+.au-row .svc{overflow:hidden}.au-row .svc img{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.crop-stage{position:relative;width:100%;margin:14px auto 0;overflow:hidden;border-radius:16px;background:#111;cursor:grab;touch-action:none;user-select:none}
+.crop-stage:active{cursor:grabbing}
+.crop-stage img{position:absolute;max-width:none;pointer-events:none;user-select:none;-webkit-user-drag:none}
+.crop-zoom{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:12px;font-weight:700;color:var(--muted)}
+.crop-zoom input{flex:1}
 .ibtn.invite-plus svg{width:19px;height:19px}
 .invite-card{margin-top:8px;max-width:min(430px,100%);padding:12px;border:1px solid var(--line);border-radius:14px;background:var(--panel2)}
 .invite-card .inv-label{font-size:10px;font-weight:800;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin-bottom:9px}
@@ -2373,7 +2379,7 @@ function renderRail() {
     ${S.me?.isOwner ? `<button class="rbtn admin round" data-act="owner-log" title="Owner chat log (last 25 lines) — group ${groupNumber()}" aria-label="Owner chat log, group ${groupNumber()}">L<span class="badge">${groupNumber()}</span></button>` : ''}
     ${S.me?.bugHunter ? `<button class="rbtn hunt ${esc(S.me.bugHunter)}" data-act="bug-hunter-open" title="Bug Hunter — report a bug" aria-label="Bug Hunter — report a bug">${I.bug}</button>` : ''}
     <button class="rbtn add round" data-act="srv-new" title="Create or join a server" aria-label="Create or join a server">${I.plus}</button>
-    ${S.myServers.filter(x => x.isMember !== false).map(x => `<button class="rbtn srv ${S.view === 'server' && S.srv === x.id ? 'on' : ''}" data-act="srv-open" data-id="${esc(x.id)}" data-secret-scope="server" data-secret-server="${esc(x.id)}" title="${esc(x.name + (x.description ? ' — ' + x.description : ''))}">${esc(serverLetter(x.name))}</button>`).join('')}`;
+    ${S.myServers.filter(x => x.isMember !== false).map(x => `<button class="rbtn srv ${S.view === 'server' && S.srv === x.id ? 'on' : ''}" data-act="srv-open" data-id="${esc(x.id)}" data-secret-scope="server" data-secret-server="${esc(x.id)}" title="${esc(x.name + (x.description ? ' — ' + x.description : ''))}">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : esc(serverLetter(x.name))}</button>`).join('')}`;
 }
 function closeAllUsersPop() { $('#allUsersPop')?.remove(); }
 document.addEventListener('click', e => { const p = $('#allUsersPop'); if (p && !e.target.closest('#allUsersPop') && !e.target.closest('[data-act="all-users"]')) p.remove(); });
@@ -2388,7 +2394,7 @@ function toggleAllUsers(btn) {
   }
   const groups = [...byOwner.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([owner, list]) =>
     `<div class="au-group">${esc(owner)}</div>` + list.map(x =>
-      `<button class="au-row" data-act="srv-open" data-id="${esc(x.id)}"><span class="svc">${esc(serverLetter(x.name))}</span><span><b>${esc(x.name)}</b><small>${x.isMember === false ? 'Admin access · ' : ''}${x.memberCount} member${x.memberCount === 1 ? '' : 's'}${x.description ? ' · ' + esc(x.description) : ''}</small></span></button>`).join('')
+      `<button class="au-row" data-act="srv-open" data-id="${esc(x.id)}"><span class="svc">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : esc(serverLetter(x.name))}</span><span><b>${esc(x.name)}</b><small>${x.isMember === false ? 'Admin access · ' : ''}${x.memberCount} member${x.memberCount === 1 ? '' : 's'}${x.description ? ' · ' + esc(x.description) : ''}</small></span></button>`).join('')
   ).join('');
   const pop = document.createElement('div');
   pop.className = 'all-users-pop'; pop.id = 'allUsersPop';
@@ -2414,7 +2420,8 @@ function renderSide(anim) {
       g.list.push(c);
     }
     const ownerActions = (c) => !sv && S.me?.isOwner ? `<span class="channel-manage"><button class="ibtn" data-act="edit-channel" data-id="${esc(c.id)}" title="Edit channel">${I.gear}</button><button class="ibtn no" data-act="delete-channel" data-id="${esc(c.id)}" title="Delete channel">${I.x}</button></span>` : '';
-    const icon = !sv && S.serverConfig.icon ? `<img class="server-brand-icon" src="${esc(S.serverConfig.icon)}" alt="">` : '';
+    const iconSrc = sv ? sv.icon : S.serverConfig.icon;
+    const icon = iconSrc ? `<img class="server-brand-icon" src="${esc(iconSrc)}" alt="">` : '';
     const inviteBtn = `<button class="ibtn invite-plus" data-act="srv-invite" title="New one-time invite link (never expires)" aria-label="New one-time invite link">${I.invite}</button>`;
     const headActions = sv
       ? `${sv.isOwner ? `<button class="ibtn" data-act="srv-settings" title="Server settings">${I.gear}</button>${inviteBtn}` : `<button class="ibtn" data-act="srv-settings" title="Server info">${I.gear}</button>`}`
@@ -3327,7 +3334,7 @@ async function fillDiscover() {
     : u.friendState === 'incoming' ? `<button class="ibtn ok" data-act="accept" data-id="${esc(u.id)}" title="Accept">${I.check}</button><button class="ibtn no" data-act="decline" data-id="${esc(u.id)}" title="Decline">${I.x}</button>`
     : u.friendState === 'outgoing' ? '<span class="mut" style="font-size:12px">Request sent</span>'
     : `<button class="btn ghost sm" data-act="quickadd" data-id="${esc(u.id)}">Add friend</button>`;
-  const serverRow = x => `<div class="row"><button class="row-person" data-act="srv-open" data-id="${esc(x.id)}" title="Open ${esc(x.name)}"><span class="av s44">${esc(serverLetter(x.name))}</span><span class="info"><b>${esc(x.name)}</b><small>by ${esc(x.ownerName)} · ${x.memberCount} member${x.memberCount === 1 ? '' : 's'}${x.isMember === false ? ' · admin access' : ''}${x.description ? ' · ' + esc(x.description) : ''}</small></span></button><div class="acts">${x.isMember === false && !S.me?.isAdmin && !S.me?.isOwner ? `<button class="btn sm" data-act="disc-join-server" data-id="${esc(x.id)}">Join</button>` : `<button class="btn ghost sm" data-act="srv-open" data-id="${esc(x.id)}">Open</button>`}</div></div>`;
+  const serverRow = x => `<div class="row"><button class="row-person" data-act="srv-open" data-id="${esc(x.id)}" title="Open ${esc(x.name)}"><span class="av s44 ${x.icon ? 'has-pfp' : ''}">${x.icon ? `<img src="${esc(x.icon)}" alt="">` : esc(serverLetter(x.name))}</span><span class="info"><b>${esc(x.name)}</b><small>by ${esc(x.ownerName)} · ${x.memberCount} member${x.memberCount === 1 ? '' : 's'}${x.isMember === false ? ' · admin access' : ''}${x.description ? ' · ' + esc(x.description) : ''}</small></span></button><div class="acts">${x.isMember === false && !S.me?.isAdmin && !S.me?.isOwner ? `<button class="btn sm" data-act="disc-join-server" data-id="${esc(x.id)}">Join</button>` : `<button class="btn ghost sm" data-act="srv-open" data-id="${esc(x.id)}">Open</button>`}</div></div>`;
   const people = [...d.people];
   const mode = S.discSort || 'trending';
   if (mode === 'trending') people.sort((a, b2) => (b2.friendCount - a.friendCount) || (b2.online - a.online) || a.username.localeCompare(b2.username));
@@ -5017,11 +5024,76 @@ async function coverImageDataUrl(file, w, h) {
   source.close?.();
   return c.toDataURL('image/jpeg', 0.86);
 }
+function openCropDialog(file, opts = {}) {
+  return new Promise((resolve) => {
+    if (!file || !file.type.startsWith('image/')) { toast('Choose an image file.'); resolve(null); return; }
+    const aspect = opts.aspect || 1, maxW = opts.maxW || 320;
+    const reader = new FileReader();
+    reader.onerror = () => { toast('Could not read that image.'); resolve(null); };
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => { toast('Could not read that image.'); resolve(null); };
+      img.onload = () => {
+        const nw = img.naturalWidth || img.width, nh = img.naturalHeight || img.height;
+        if (!nw || !nh) { toast('Could not read that image.'); resolve(null); return; }
+        const m = modal(`<h2>${esc(opts.title || 'Crop picture')}</h2>
+          <div class="crop-stage" id="cropStage" style="aspect-ratio:${aspect};max-width:${maxW}px"><img id="cropImg" alt=""></div>
+          <label class="crop-zoom">Zoom<input type="range" id="cropZoom" min="1" max="4" step="0.01" value="1"></label>
+          <p class="mut" style="font-size:12px;margin:8px 0 0">Drag the picture to move it. Use the slider to zoom.</p>
+          <div class="btns"><button class="btn ghost" data-close>Cancel</button><button class="btn" id="cropSave" type="button">Save picture</button></div>`);
+        img.src = reader.result;
+        const stage = $('#cropStage', m), view = $('#cropImg', m), zoomEl = $('#cropZoom', m);
+        let zoom = 1, tx = 0, ty = 0, sw = 0, sh = 0, scale = 1;
+        const draw = () => {
+          sw = stage.clientWidth; sh = stage.clientHeight;
+          scale = Math.max(sw / nw, sh / nh) * zoom;
+          const iw = nw * scale, ih = nh * scale;
+          const maxX = Math.max(0, (iw - sw) / 2), maxY = Math.max(0, (ih - sh) / 2);
+          tx = Math.max(-maxX, Math.min(maxX, tx));
+          ty = Math.max(-maxY, Math.min(maxY, ty));
+          view.style.width = iw + 'px'; view.style.height = ih + 'px';
+          view.style.left = (sw / 2 + tx - iw / 2) + 'px';
+          view.style.top = (sh / 2 + ty - ih / 2) + 'px';
+        };
+        draw();
+        zoomEl.oninput = () => { zoom = Number(zoomEl.value) || 1; draw(); };
+        let drag = null;
+        stage.onpointerdown = (e) => {
+          e.preventDefault();
+          drag = { x: e.clientX, y: e.clientY, tx, ty };
+          try { stage.setPointerCapture(e.pointerId); } catch {}
+        };
+        stage.onpointermove = (e) => {
+          if (!drag) return;
+          tx = drag.tx + (e.clientX - drag.x);
+          ty = drag.ty + (e.clientY - drag.y);
+          draw();
+        };
+        stage.onpointerup = stage.onpointercancel = () => { drag = null; };
+        $('#cropSave', m).onclick = () => {
+          try {
+            const outW = opts.outW || 256, outH = opts.outH || 256;
+            const c = document.createElement('canvas'); c.width = outW; c.height = outH;
+            const ctx = c.getContext('2d');
+            if (opts.mime === 'image/jpeg') { ctx.fillStyle = '#111'; ctx.fillRect(0, 0, outW, outH); }
+            const cropW = sw / scale, cropH = sh / scale;
+            const sx = nw / 2 - (sw / 2 + tx) / scale, sy = nh / 2 - (sh / 2 + ty) / scale;
+            ctx.drawImage(img, sx, sy, cropW, cropH, 0, 0, outW, outH);
+            const data = c.toDataURL(opts.mime || 'image/png', opts.quality);
+            m.close();
+            resolve(data);
+          } catch { toast('Could not crop that image.'); resolve(null); }
+        };
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
 async function pickBanner(file) {
   if (!file) return;
-  if (!file.type.startsWith('image/')) return toast('Choose an image file.');
-  let data;
-  try { data = await coverImageDataUrl(file, 960, 320); } catch { return toast('Could not read that image.'); }
+  const data = await openCropDialog(file, { aspect: 3, maxW: 340, outW: 960, outH: 320, mime: 'image/jpeg', quality: 0.86, title: 'Crop banner' });
+  if (!data) return;
   const j = await api('/api/account/banner', { method: 'POST', body: { data } });
   if (!j.success) return toast(j.message || 'Upload failed.');
   S.me = j.user; afterMeChange(); refreshProfile(); toast('Banner updated');
@@ -5033,9 +5105,8 @@ async function removeBanner() {
 }
 async function pickAvatar(file) {
   if (!file) return;
-  if (!file.type.startsWith('image/')) return toast('Choose an image file.');
-  let data;
-  try { data = await resizeAvatar(file); } catch { return toast('Could not read that image.'); }
+  const data = await openCropDialog(file, { aspect: 1, maxW: 300, outW: 256, outH: 256, mime: 'image/png', title: 'Crop profile picture' });
+  if (!data) return;
   const j = await api('/api/account/avatar', { method: 'POST', body: { data } });
   if (!j.success) return toast(j.message || 'Upload failed.');
   S.me = j.user; afterMeChange(); refreshProfile(); toast('Avatar updated');
@@ -5045,19 +5116,57 @@ async function removeAvatar() {
   if (!j.success) return toast(j.message || 'Could not remove avatar.');
   S.me = j.user; afterMeChange(); refreshProfile(); toast('Avatar removed');
 }
-
-function resizeAppIcon(file) { return squareImageDataUrl(file, 96); }
+async function pickServerIcon(srvId, file) {
+  if (!file) return;
+  if (!file.type.startsWith('image/')) return toast('Choose an image file.');
+  const data = await openCropDialog(file, { aspect: 1, maxW: 260, outW: 256, outH: 256, mime: 'image/png', title: 'Crop server picture' });
+  if (!data) return;
+  if (srvId === 'main') {
+    if (!S.me?.isOwner) return toast('Only MrTristin can change the OpenChat icon.');
+    const j = await api('/api/server/config', { method: 'PATCH', body: { icon: data } });
+    if (!j.success) return toast(j.message || 'Could not update server picture.');
+    S.serverConfig = j.server; sharedServerIcon = S.serverConfig.icon || null; updateFavicon(); renderRail(); renderSide(); renderSettings(false); toast('Server picture updated');
+    return;
+  }
+  const j = await api('/api/servers/' + encodeURIComponent(srvId), { method: 'PATCH', body: { icon: data } });
+  if (!j.success) return toast(j.message || 'Could not update server picture.');
+  S._disc = null;
+  await loadMyServers(true);
+  renderRail(); if (S.view === 'server') renderSide();
+  toast('Server picture updated');
+}
+async function removeServerIcon(srvId) {
+  if (srvId === 'main') {
+    if (!S.me?.isOwner) return toast('Only MrTristin can change the OpenChat icon.');
+    const j = await api('/api/server/config', { method: 'PATCH', body: { icon: null } });
+    if (!j.success) return toast(j.message || 'Could not reset icon.');
+    S.serverConfig = j.server; sharedServerIcon = null; updateFavicon(); renderRail(); renderSide(); renderSettings(false); toast('Server picture removed');
+    return;
+  }
+  const j = await api('/api/servers/' + encodeURIComponent(srvId), { method: 'PATCH', body: { icon: null } });
+  if (!j.success) return toast(j.message || 'Could not remove server picture.');
+  S._disc = null;
+  await loadMyServers(true);
+  renderRail(); if (S.view === 'server') renderSide();
+  toast('Server picture removed');
+}
+function wireServerIconControls(m, srvId) {
+  const pick = $('#svIconPick', m), file = $('#svIconFile', m), remove = $('#svIconRemove', m);
+  if (pick && file) {
+    pick.onclick = () => file.click();
+    file.onchange = async () => { const f = file.files && file.files[0]; file.value = ''; if (!f) return; await pickServerIcon(srvId, f); m.close(); };
+  }
+  if (remove) remove.onclick = async () => { await removeServerIcon(srvId); m.close(); };
+}
 async function pickAppIcon(file) {
   if (!file) return;
   if (!S.me?.isOwner) return toast('Only MrTristin can change the OpenChat icon.');
-  if (!file.type.startsWith('image/')) return toast('Choose an image file.');
   if (file.size > 5 * 1024 * 1024) return toast('Choose an image smaller than 5 MB.');
-  try {
-    const data = await resizeAppIcon(file);
-    const j = await api('/api/server/config', { method: 'PATCH', body: { icon: data } });
-    if (!j.success) return toast(j.message || 'Could not update OpenChat icon.');
-    S.serverConfig = j.server; sharedServerIcon = S.serverConfig.icon || null; updateFavicon(); renderRail(); renderSide(); renderSettings(false); toast('OpenChat icon updated for everyone');
-  } catch { toast('Could not read that image.'); }
+  const data = await openCropDialog(file, { aspect: 1, maxW: 260, outW: 256, outH: 256, mime: 'image/png', title: 'Crop OpenChat icon' });
+  if (!data) return;
+  const j = await api('/api/server/config', { method: 'PATCH', body: { icon: data } });
+  if (!j.success) return toast(j.message || 'Could not update OpenChat icon.');
+  S.serverConfig = j.server; sharedServerIcon = S.serverConfig.icon || null; updateFavicon(); renderRail(); renderSide(); renderSettings(false); toast('OpenChat icon updated for everyone');
 }
 function editUsername() {
   const m = modal(`<h2>Change your username</h2><label>Username</label><input class="input" id="enu" style="width:100%" maxlength="32" value="${esc(S.me.username)}">
@@ -5204,7 +5313,8 @@ function botAvatarPick(id) {
   input.onchange = async () => {
     const file = input.files && input.files[0]; if (!file) return;
     if (!file.type.startsWith('image/')) return toast('Choose an image file.');
-    let data; try { data = await resizeAvatar(file); } catch { return toast('Could not read that image.'); }
+    const data = await openCropDialog(file, { aspect: 1, maxW: 300, outW: 256, outH: 256, mime: 'image/png', title: 'Crop account picture' });
+    if (!data) return;
     const j = await api('/api/account/bots/' + encodeURIComponent(id) + '/avatar', { method: 'POST', body: { data } });
     if (!j.success) return toast(j.message || 'Upload failed.');
     S.bots = (S.bots || []).map(b => b.id === id ? j.bot : b); refreshBots(); toast('Bot picture updated');
@@ -5480,6 +5590,7 @@ function pageServer() {
   const icon = c.icon || DEFAULT_APP_ICON;
   return `<h2 class="ph2">OpenChat server</h2>
     <div class="card pad"><div class="server-config-preview"><img src="${esc(icon)}" alt="Server icon"><div><h3 style="margin:0 0 3px">${esc(c.name || 'OpenChat')}</h3><p class="mut" style="margin:0">Only you can edit the main server details and channels.</p></div></div>
+      <div class="line" style="margin:12px 0 2px"><button class="btn sm" data-act="app-icon-pick">Change server picture</button><button class="btn ghost sm" data-act="app-icon-remove">Remove picture</button><input id="appIconFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div>
       <label class="fl">Server name</label><input class="input" id="serverName" maxlength="48" style="width:100%" value="${esc(c.name || 'OpenChat')}">
       <label class="fl">Description</label><textarea class="input ta" id="serverDescription" maxlength="240">${esc(c.description || '')}</textarea>
       <label class="fl">Welcome message</label><textarea class="input ta" id="serverWelcome" maxlength="300">${esc(c.welcomeMessage || '')}</textarea>
@@ -6421,8 +6532,11 @@ async function createInviteLink() {
 function openServerSettings() {
   const sv = curServer(); if (!sv) return;
   if (!sv.isOwner && sv.canModerate) {
-    const m = modal(`<h2>Server settings</h2><p class="mut" style="margin:-7px 0 8px">Admin access — you can chat and moderate this server, but only its owner (${esc(sv.ownerName)}) can delete it.</p><div class="srv-form"><label for="svName">Server name</label><input class="input" id="svName" maxlength="48" value="${esc(sv.name)}"><label for="svDesc">Description</label><input class="input" id="svDesc" maxlength="240" value="${esc(sv.description)}"></div>
+    const m = modal(`<h2>Server settings</h2><p class="mut" style="margin:-7px 0 8px">Admin access — you can chat and moderate this server, but only its owner (${esc(sv.ownerName)}) can delete it.</p>
+    <div class="line" style="margin:0 0 6px"><button class="btn sm" id="svIconPick" type="button">${sv.icon ? 'Change picture' : 'Add server picture'}</button>${sv.icon ? '<button class="btn ghost sm" id="svIconRemove" type="button">Remove picture</button>' : ''}<input type="file" id="svIconFile" accept="image/png,image/jpeg,image/webp" hidden></div>
+    <div class="srv-form"><label for="svName">Server name</label><input class="input" id="svName" maxlength="48" value="${esc(sv.name)}"><label for="svDesc">Description</label><input class="input" id="svDesc" maxlength="240" value="${esc(sv.description)}"></div>
     <div class="note err" id="svErr"></div><div class="btns"><button class="btn ghost" id="svInvite">New invite link</button><button class="btn ghost" data-close>Cancel</button><button class="btn" id="svSave">Save</button></div>`);
+    wireServerIconControls(m, sv.id);
     $('#svSave', m).onclick = async () => {
       const j = await api(`/api/servers/${encodeURIComponent(sv.id)}`, { method: 'PATCH', body: { name: $('#svName', m).value, description: $('#svDesc', m).value } });
       if (!j.success) { $('#svErr', m).textContent = j.message || 'Could not save.'; return; }
@@ -6441,8 +6555,11 @@ function openServerSettings() {
     };
     return;
   }
-  const m = modal(`<h2>Server settings</h2><div class="srv-form"><label for="svName">Server name</label><input class="input" id="svName" maxlength="48" value="${esc(sv.name)}"><label for="svDesc">Description</label><input class="input" id="svDesc" maxlength="240" value="${esc(sv.description)}"></div>
+  const m = modal(`<h2>Server settings</h2>
+    <div class="line" style="margin:0 0 6px"><button class="btn sm" id="svIconPick" type="button">${sv.icon ? 'Change picture' : 'Add server picture'}</button>${sv.icon ? '<button class="btn ghost sm" id="svIconRemove" type="button">Remove picture</button>' : ''}<input type="file" id="svIconFile" accept="image/png,image/jpeg,image/webp" hidden></div>
+    <div class="srv-form"><label for="svName">Server name</label><input class="input" id="svName" maxlength="48" value="${esc(sv.name)}"><label for="svDesc">Description</label><input class="input" id="svDesc" maxlength="240" value="${esc(sv.description)}"></div>
     <div class="note err" id="svErr"></div><div class="btns"><button class="btn red" id="svDelete">Delete server</button><button class="btn ghost" data-close>Cancel</button><button class="btn" id="svSave">Save</button></div>`);
+  wireServerIconControls(m, sv.id);
   $('#svSave', m).onclick = async () => {
     const j = await api(`/api/servers/${encodeURIComponent(sv.id)}`, { method: 'PATCH', body: { name: $('#svName', m).value, description: $('#svDesc', m).value } });
     if (!j.success) { $('#svErr', m).textContent = j.message || 'Could not save.'; return; }
@@ -6472,7 +6589,8 @@ function inviteCardHtml(code) {
   if (!hit) return `<div class="invite-card loading" data-invite="${code}">Loading server invite…</div>`;
   if (hit.error) return `<div class="invite-card bad" data-invite="${code}">${esc(hit.error)}</div>`;
   const v = hit.data, isMain = v.serverId === 'main';
-  const icon = isMain && S.serverConfig.icon ? `<img src="${esc(S.serverConfig.icon)}" alt="">` : esc(serverLetter(v.name));
+  const iconSrc = v.icon || (isMain ? S.serverConfig.icon : null);
+  const icon = iconSrc ? `<img src="${esc(iconSrc)}" alt="">` : esc(serverLetter(v.name));
   const btn = v.status === 'member' ? `<button class="btn" data-act="invite-go" data-code="${code}">Open</button>`
     : v.status === 'used' ? `<button class="btn" disabled title="This one-time link was already used">Used</button>`
     : `<button class="btn" data-act="invite-go" data-code="${code}">Join</button>`;

@@ -660,6 +660,7 @@ app.get('/api/attachments/:id', async (req, res) => {
 app.use('/api/account/avatar', express.json({ limit: '700kb' }));
 app.use('/api/account/banner', express.json({ limit: '1600kb' }));
 app.use('/api/server/config', express.json({ limit: '700kb' }));
+app.use('/api/servers', express.json({ limit: '800kb' }));
 app.use('/api/bughunter/reports', express.json({ limit: '13mb' }));
 app.use(express.json({ limit: '32kb', strict: true }));
 app.use('/api', (req, res, next) => {
@@ -3219,9 +3220,23 @@ function validateServerText(name, description) {
   if (findBadWord(name) || findBadWord(description)) return 'Please choose a friendlier name or description.';
   return null;
 }
+function parseServerIcon(value) {
+  if (value === null || value === '') return { ok: true, icon: null };
+  const match = /^data:image\/(png|jpeg|webp|gif);base64,([A-Za-z0-9+/=]+)$/.exec(String(value));
+  if (!match) return { ok: false, message: 'Server picture must be PNG, JPEG, WebP or GIF.' };
+  const bytes = Buffer.from(match[2], 'base64');
+  if (bytes.length > 512 * 1024) return { ok: false, message: 'Server picture must be 512 KB or smaller.' };
+  const head = bytes.subarray(0, 12);
+  const validSignature = (match[1] === 'png' && head[0] === 0x89 && head.toString('latin1', 1, 4) === 'PNG') ||
+    (match[1] === 'jpeg' && head[0] === 0xff && head[1] === 0xd8 && head[2] === 0xff) ||
+    (match[1] === 'webp' && head.toString('latin1', 0, 4) === 'RIFF' && head.toString('latin1', 8, 12) === 'WEBP') ||
+    (match[1] === 'gif' && ['GIF87a', 'GIF89a'].includes(head.toString('ascii', 0, 6)));
+  if (!validSignature || !isSafeImageBuffer(match[1], bytes)) return { ok: false, message: 'That image is invalid or its dimensions are too large (maximum 4096 × 4096).' };
+  return { ok: true, icon: String(value) };
+}
 function publicUserServer(srv, me, accounts) {
   return {
-    id: srv.id, name: srv.name, description: srv.description || '', ownerId: srv.ownerId,
+    id: srv.id, name: srv.name, description: srv.description || '', icon: srv.icon || null, ownerId: srv.ownerId,
     ownerName: accounts.find(a => a.id === srv.ownerId)?.username || 'Former member',
     isOwner: srv.ownerId === me.id, memberCount: srv.members.length, createdAt: srv.createdAt,
     isMember: srv.members.includes(me.id),
@@ -3349,6 +3364,11 @@ app.patch('/api/servers/:id', serverEditRateLimit, (req, res) => {
   const problem = validateServerText(name, description);
   if (problem) return res.status(400).json({ success: false, message: problem });
   srv.name = name; srv.description = description;
+  if (req.body?.icon !== undefined) {
+    const parsed = parseServerIcon(req.body.icon);
+    if (!parsed.ok) return res.status(400).json({ success: false, message: parsed.message });
+    srv.icon = parsed.icon;
+  }
   saveServers(data);
   res.json({ success: true, server: publicUserServer(srv, me, loadDb().accounts) });
 });
@@ -3412,12 +3432,12 @@ app.post('/api/servers/:id/invites', inviteCreateRateLimit, (req, res) => {
 function inviteView(me, invite, data) {
   if (invite.serverId === 'main') {
     const cfg = publicServerConfig();
-    return { code: invite.code, serverId: 'main', name: cfg.name, description: cfg.description, memberCount: loadDb().accounts.length, isMember: true, status: 'member' };
+    return { code: invite.code, serverId: 'main', name: cfg.name, description: cfg.description, icon: cfg.icon || null, memberCount: loadDb().accounts.length, isMember: true, status: 'member' };
   }
   const srv = data.servers.find(s => s.id === invite.serverId);
   if (!srv) return null;
   const isMember = srv.members.includes(me.id);
-  return { code: invite.code, serverId: srv.id, name: srv.name, description: srv.description || '', memberCount: srv.members.length, isMember, status: isMember ? 'member' : (invite.usedBy ? 'used' : 'open') };
+  return { code: invite.code, serverId: srv.id, name: srv.name, description: srv.description || '', icon: srv.icon || null, memberCount: srv.members.length, isMember, status: isMember ? 'member' : (invite.usedBy ? 'used' : 'open') };
 }
 app.get('/api/invites/:code', inviteLookupRateLimit, (req, res) => {
   const me = chatUser(req, res); if (!me) return;
