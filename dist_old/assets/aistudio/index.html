@@ -1800,7 +1800,7 @@ const TOUR_STEPS = {
     { sel: '#msgs', title: 'Messages & ticks', text: 'Your messages show ✓ when sent and a red ✓✓ when seen. Scroll up and hit “See older messages” to load history forever, or use “Jump to present” to get back down.' },
     { sel: '#inp', title: 'Say something', text: 'Type @ to mention people, # for channels, and try ending a domain with a dot (like example.) to autocomplete links.' },
     { sel: '#jumpPresent', title: 'Jump to present', text: 'Scrolled up reading history? This button appears so you can leap back to the newest messages.' },
-    { sel: '#mem', title: 'Members', text: 'Everyone in this server, online first. This list refreshes 10 times a second, so new members pop in instantly. Click a name for their profile.' },
+    { sel: '#mem', title: 'Members', text: 'Everyone in this server, online first. This list refreshes every few seconds, so new members pop in quickly. Click a name for their profile.' },
     { sel: '.me', title: 'You', text: 'Your profile panel: click your name to view your profile card, the dot to change status, and the gear for settings.' },
     { sel: '.me [data-act="settings"]', title: 'Settings', text: 'Settings hold your profile, banner, avatar ring, security, bots — and Admin apply, where users apply to become admins and the owner approves them.' },
     { sel: '[data-act="profile"]', title: 'Profile cards', text: 'Clicking any avatar or name opens the big profile card: banner (your picture becomes the banner if you set no colour), ring avatar, bio, badges — and for admins/owner, warn and role buttons.' },
@@ -2005,7 +2005,7 @@ function landingPage() {
         <div class="lp-card"><div class="ic">🤖</div><h3>Bots</h3><p>Make up to 3 bots per account with their own tags, avatars and tokens. Scoped secrets let bots read and post in just one channel, DM or server.</p></div>
         <div class="lp-card"><div class="ic">🛡️</div><h3>Safety &amp; admins</h3><p>Admin applications, a 7-warning ladder, mutes and account locks keep communities safe — with red seen-ticks so you know your messages landed.</p></div>
         <div class="lp-card"><div class="ic">🎨</div><h3>Make it yours</h3><p>Profile banners, picture rings, custom statuses and accent colours. No banner? Your picture becomes the banner, automatically.</p></div>
-        <div class="lp-card"><div class="ic">⚡</div><h3>Fast everywhere</h3><p>Members refresh 10× a second, older messages load forever scrolling up, and a Jump-to-present button brings you right back.</p></div>
+        <div class="lp-card"><div class="ic">⚡</div><h3>Fast everywhere</h3><p>Members refresh automatically, older messages load forever scrolling up, and a Jump-to-present button brings you right back.</p></div>
       </div>
     </section>
     <section class="lp-sec" id="lp-discover" style="text-align:center">
@@ -2284,12 +2284,11 @@ async function start() {
   const route = routeFromPath();
   if (route) setView('server', route); else setView('friends');
   clearInterval(S.timer);
-  S.timer = setInterval(poll, 2500);
-  // Fast member refresh: check every 0.1s for new members and re-render only
-  // when the list actually changes (loadMembers dedupes by signature and
-  // renders without the entrance animation).
+  S.timer = setInterval(poll, 1400);
+  // Member refresh every few seconds. Polling too often queues requests and
+  // makes sending messages slow, so keep this light.
   clearInterval(S.memberTimer);
-  S.memberTimer = setInterval(() => { if (S.token && S.me && $('#app') && S.view === 'server') loadMembers(); }, 100);
+  S.memberTimer = setInterval(() => { if (S.token && S.me && $('#app') && S.view === 'server' && document.visibilityState === 'visible') loadMembers(); }, 3000);
   showDesktopPermissionPrompt();
   if (typeof Notification !== 'undefined' && Notification.permission === 'granted') subscribePush();
   handlePendingJoin();
@@ -3350,18 +3349,22 @@ async function fillDiscover() {
 
 async function loadMessages(force) {
   if (S.view !== 'server' && S.view !== 'dm') return;
+  if (S._msgLoading && !force) return;
   const key = chatKey();
   if (S._olderKey !== key) { S._olderKey = key; S._olderMsgs = []; S._hasMoreOlder = false; }
   const url = S.view === 'server' ? '/api/chat/messages?channel=' + encodeURIComponent(S.channel) : '/api/dm/messages?with=' + encodeURIComponent(S.dm);
-  const j = await api(url);
-  if (!j.success || key !== chatKey()) return;
-  S._hasMoreOlder = !!j.hasMore;
-  const seenIds = new Set((S._olderMsgs || []).map(m => m.id));
-  const combined = [...(S._olderMsgs || []), ...j.messages.filter(m => !seenIds.has(m.id))];
-  S._combinedMsgs = combined;
-  const list = combined; window.__openchatMessages = list; const sig = key + '|' + j.messages.length + '|' + (j.messages.at(-1)?.id || '') + '|' + j.messages.map(m => `${m.id}:${m.editedAt || 0}:${m.pinned ? 1 : 0}:${JSON.stringify(m.reactions || {})}:${m.content}:${(m.seenBy || []).join(',')}`).join('|');
-  if (!force && sig === S.sig) return;
-  S.sig = sig; renderMessages(list, force, key);
+  S._msgLoading = true;
+  try {
+    const j = await api(url);
+    if (!j.success || key !== chatKey()) return;
+    S._hasMoreOlder = !!j.hasMore;
+    const seenIds = new Set((S._olderMsgs || []).map(m => m.id));
+    const combined = [...(S._olderMsgs || []), ...j.messages.filter(m => !seenIds.has(m.id))];
+    S._combinedMsgs = combined;
+    const list = combined; window.__openchatMessages = list; const sig = key + '|' + j.messages.length + '|' + (j.messages.at(-1)?.id || '') + '|' + j.messages.map(m => `${m.id}:${m.editedAt || 0}:${m.pinned ? 1 : 0}:${JSON.stringify(m.reactions || {})}:${m.content}:${(m.seenBy || []).join(',')}`).join('|');
+    if (!force && sig === S.sig) return;
+    S.sig = sig; renderMessages(list, force, key);
+  } finally { S._msgLoading = false; }
 }
 async function loadOlderMessages() {
   if (S._loadingOlder || !S._hasMoreOlder) return;
@@ -3820,7 +3823,13 @@ async function sendMsg() {
   if (!j.success) { inp.value = content; rerenderPending(pKey); if (j.filtered && j.warning) showWarningCard(j.warning); else toast(j.message || 'Could not send.'); return; }
   S.pendingAttachment = null; S.pendingAttachmentScope = null;
   S.replyTo = null; renderReplyDraft();
-  loadMessages(true);
+  // The server returns the saved message, so show it as sent at once instead
+  // of waiting for another round trip to load the history.
+  if (j.message && pKey === chatKey() && S._olderKey === pKey && Array.isArray(S._combinedMsgs)) {
+    S._combinedMsgs = [...S._combinedMsgs.filter(m => m.id !== j.message.id && !String(m.id).startsWith('pending-')), j.message];
+    renderMessages(S._combinedMsgs, true, pKey);
+    setTimeout(() => { if (chatKey() === pKey) loadMessages(true); }, 900);
+  } else loadMessages(true);
 }
 function formatBytes(bytes) { if (!bytes) return '0 B'; const units = ['B','KB','MB','GB']; const i = Math.min(3, Math.floor(Math.log(bytes) / Math.log(1024))); return `${(bytes / (1024 ** i)).toFixed(i ? 1 : 0)} ${units[i]}`; }
 function uploadAttachment(file) {
@@ -4066,11 +4075,11 @@ function poll() {
     toast('🔓 Your account is unlocked — welcome back to OpenChat!');
     try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('OpenChat unlocked', { body: 'Your account lock has expired. You can use OpenChat again.' }); } catch {}
   }
+  if (document.visibilityState === 'hidden') return;
   if (S.view === 'server' || S.view === 'dm') loadMessages(false);
-  if (S.tick % 2 === 0) { loadFriends(); loadMembers(); loadDmRequests(); }
-  if (S.tick % 4 === 0) loadMyServers();
-  if (S.tick % 24 === 0) loadServerConfig();
-  loadNotifications();
+  if (S.tick % 2 === 0) { loadFriends(); loadMembers(); loadDmRequests(); loadNotifications(); }
+  if (S.tick % 6 === 0) loadMyServers();
+  if (S.tick % 30 === 0) loadServerConfig();
 }
 /* ---------------- notification center + desktop notifications ---------------- */
 function closeNotificationPanel() { $('.notif-pop')?.remove(); }

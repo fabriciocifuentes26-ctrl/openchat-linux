@@ -1645,14 +1645,17 @@ function saveBugHunters(data) {
   bugHuntersCache = structuredClone(data);
   writeJson(BUG_HUNTERS_FILE, data);
 }
+function bugHunterMap() {
+  if (!bugHuntersCache) loadBugHunters();
+  return bugHuntersCache || {};
+}
 function bugHunterLevel(accountId) {
   if (!accountId) return null;
   if (accountId === resolveOpenChatOwnerId()) return 'red';
-  const hunters = loadBugHunters();
-  return hunters[accountId]?.level || null;
+  return bugHunterMap()[accountId]?.level || null;
 }
 function isBugHunterAccount(account) {
-  return !!account && (isOpenChatOwner(account) || !!loadBugHunters()[account.id]);
+  return !!account && (isOpenChatOwner(account) || !!bugHunterMap()[account.id]);
 }
 function loadBugHunterRequests() {
   const data = readJson(BUG_HUNTER_REQUESTS_FILE, []);
@@ -2561,11 +2564,14 @@ app.post('/api/chat/messages', channelMessageRateLimit, asyncHandler(async (req,
     replyTo: replyTarget ? { id: replyTarget.id, username: replyTarget.author?.username || 'Unknown', content: String(replyTarget.content || '').slice(0, 180) } : null,
     attachment, reactions: {}, pinned: false, editedAt: null, seenBy: seenByAuthor(ctx) });
   if (list.length > 500) list.splice(0, list.length - 500);
+  const message = list[list.length - 1];
   const savedChat = saveChat(chat);
-  notifyChannelMessage(a, channel, content, access);
-  ownerLog('MSG', `[${logField(access.serverName || (loadServerConfig().name + ' (main)'))}] #${logField(access.channelName)} <- ${whoLabel(ctx.author, a)}`);
+  res.json({ success: true, message });
   savedChat?.catch(() => {});
-  res.json({ success: true });
+  // Notifications are not needed to confirm the send. Do them after the reply
+  // so the sender never waits for the fan-out to other accounts.
+  setImmediate(() => { try { notifyChannelMessage(a, channel, content, access); } catch {} });
+  ownerLog('MSG', `[${logField(access.serverName || (loadServerConfig().name + ' (main)'))}] #${logField(access.channelName)} <- ${whoLabel(ctx.author, a)}`);
 }));
 app.patch('/api/chat/messages/:id', asyncHandler(async (req, res) => {
   const ctx = actorUser(req, res); if (!ctx) return;
@@ -3607,12 +3613,9 @@ app.post('/api/push/unsubscribe', (req, res) => {
   res.json({ success: true });
 });
 
-function addNotification(userId, data) {
-  if (!userId) return;
-  const all = readJson(NOTIFICATIONS_FILE, {});
-  const list = Array.isArray(all[userId]) ? all[userId] : [];
+function makeNotification(data) {
   const category = ['mention', 'group', 'activity'].includes(data.category) ? data.category : 'activity';
-  list.push({
+  return {
     id: `${Date.now()}-${crypto.randomBytes(4).toString('hex')}`,
     type: String(data.type || 'activity').slice(0, 32),
     category,
@@ -3623,12 +3626,21 @@ function addNotification(userId, data) {
     target: data.target && typeof data.target === 'object' ? data.target : { view: 'friends' },
     createdAt: Date.now(),
     read: false,
-  });
+  };
+}
+function pushNotificationPayload(saved) {
+  return { title: saved.title, body: saved.body, url: '/', type: saved.type, tag: 'openchat-' + saved.id };
+}
+function addNotification(userId, data) {
+  if (!userId) return;
+  const all = readJson(NOTIFICATIONS_FILE, {});
+  const list = Array.isArray(all[userId]) ? all[userId] : [];
+  const saved = makeNotification(data);
+  list.push(saved);
   if (list.length > 200) list.splice(0, list.length - 200);
   all[userId] = list;
   writeJson(NOTIFICATIONS_FILE, all);
-  const saved = list[list.length - 1];
-  sendPushToUser(userId, { title: saved.title, body: saved.body, url: '/', type: saved.type, tag: 'openchat-' + saved.id }).catch(() => {});
+  sendPushToUser(userId, pushNotificationPayload(saved)).catch(() => {});
 }
 function relOf(fr, id) { return (fr[id] ??= { friends: [], incoming: [], outgoing: [] }); }
 function userCard(a) { return cardOf(a); }
@@ -3685,12 +3697,14 @@ function notifyChannelMessage(sender, channel, content, access = null) {
   if (access?.serverId) target.server = access.serverId;
   const where = access?.serverId ? `${access.serverName} › #${access.channelName}` : `#${channel}`;
   const targeted = collectMessageMentionTargets(sender, content, target, access?.memberIds || null);
+  const all = readJson(NOTIFICATIONS_FILE, {});
+  const pushes = [];
   for (const recipient of loadDb().accounts) {
     if (recipient.id === sender.id) continue;
     if (access?.memberIds && !access.memberIds.has(recipient.id)) continue;
     const category = targeted.get(recipient.id) || 'activity';
     const mention = category === 'mention', group = category === 'group';
-    addNotification(recipient.id, {
+    const saved = makeNotification({
       type: mention ? 'mention' : group ? 'group_mention' : 'channel_message',
       category,
       important: mention,
@@ -3699,7 +3713,15 @@ function notifyChannelMessage(sender, channel, content, access = null) {
       actor: notificationActor(sender),
       target,
     });
+    const list = Array.isArray(all[recipient.id]) ? all[recipient.id] : [];
+    list.push(saved);
+    if (list.length > 200) list.splice(0, list.length - 200);
+    all[recipient.id] = list;
+    pushes.push({ userId: recipient.id, payload: pushNotificationPayload(saved) });
   }
+  // One file write for all recipients instead of one write per account.
+  if (pushes.length) writeJson(NOTIFICATIONS_FILE, all);
+  for (const p of pushes) sendPushToUser(p.userId, p.payload).catch(() => {});
 }
 function userIsMentioned(account, content) {
   return !!account && hasMessageToken(content, '@' + account.username);
@@ -4027,18 +4049,24 @@ app.post('/api/dm/messages', dmMessageRateLimit, asyncHandler(async (req, res) =
     replyTo: replyTarget ? { id: replyTarget.id, username: replyTarget.author?.username || 'Unknown', content: String(replyTarget.content || '').slice(0, 180) } : null,
     attachment, reactions: {}, pinned: false, editedAt: null, seenBy: seenByAuthor(ctx) });
   if (list.length > 500) list.splice(0, list.length - 500);
+  const message = list[list.length - 1];
   const savedDms = writeJson(DM_FILE, dms);
-  ownerLog('DM', `direct message <- ${whoLabel(ctx.author, me)}`);
-  const recipient = loadDb().accounts.find(account => account.id === to);
-  const mentioned = userIsMentioned(recipient, content);
-  const senderName = ctx.author.username;
-  addNotification(to, {
-    type: 'direct_message', category: mentioned ? 'mention' : 'activity', important: mentioned,
-    title: mentioned ? `${senderName} mentioned you` : `Message from ${senderName}`,
-    body: content, actor: { id: ctx.author.id, username: senderName, avatar: avatarOf(ctx.author) || avatarOf(me), avatarOutline: ctx.author.avatarOutline || me.avatarOutline || 'none', isBot: !!ctx.bot }, target: { view: 'dm', dm: me.id }
-  });
+  res.json({ success: true, message });
   savedDms?.catch(() => {});
-  res.json({ success: true });
+  ownerLog('DM', `direct message <- ${whoLabel(ctx.author, me)}`);
+  // Send the notification after the reply so the sender is not kept waiting.
+  setImmediate(() => {
+    try {
+      const recipient = loadDb().accounts.find(account => account.id === to);
+      const mentioned = userIsMentioned(recipient, content);
+      const senderName = ctx.author.username;
+      addNotification(to, {
+        type: 'direct_message', category: mentioned ? 'mention' : 'activity', important: mentioned,
+        title: mentioned ? `${senderName} mentioned you` : `Message from ${senderName}`,
+        body: content, actor: { id: ctx.author.id, username: senderName, avatar: avatarOf(ctx.author) || avatarOf(me), avatarOutline: ctx.author.avatarOutline || me.avatarOutline || 'none', isBot: !!ctx.bot }, target: { view: 'dm', dm: me.id }
+      });
+    } catch {}
+  });
 }));
 app.patch('/api/dm/messages/:id', asyncHandler(async (req, res) => {
   const ctx = actorUser(req, res); if (!ctx) return;
