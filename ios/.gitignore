@@ -1,0 +1,7 @@
+build/
+dist/
+OpenChat.xcodeproj/
+build.log
+*.ipa
+.DS_Store
+xcuserdata/

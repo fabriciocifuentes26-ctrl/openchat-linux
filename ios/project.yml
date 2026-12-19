@@ -1,0 +1,41 @@
+name: OpenChat
+options:
+  bundleIdPrefix: app.openchat
+  deploymentTarget:
+    iOS: "16.0"
+  minimumXcodeGenVersion: "2.38.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: ""
+    CODE_SIGNING_REQUIRED: "NO"
+    CODE_SIGNING_ALLOWED: "NO"
+targets:
+  OpenChat:
+    type: application
+    platform: iOS
+    sources:
+      - path: OpenChat
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.openchat.ios
+        PRODUCT_NAME: OpenChat
+        INFOPLIST_FILE: OpenChat/Info.plist
+        GENERATE_INFOPLIST_FILE: "NO"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+schemes:
+  OpenChat:
+    build:
+      targets:
+        OpenChat: all
+    run:
+      config: Debug
+    archive:
+      config: Release

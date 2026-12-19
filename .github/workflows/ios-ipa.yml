@@ -1,0 +1,107 @@
+name: Build iOS IPA
+
+# Builds an unsigned OpenChat IPA on a free macOS GitHub Actions runner.
+# Every run uploads the IPA as an artifact. A manual run with a version
+# also publishes it to a GitHub Release (tag ios-v<version>).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ios/**"
+      - ".github/workflows/ios-ipa.yml"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without the leading v (for example 1.0.0). Leave empty to build only."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-15
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          if ! xcodebuild \
+            -project OpenChat.xcodeproj \
+            -scheme OpenChat \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build > build.log 2>&1; then
+            echo "== Build failed =="
+            grep -n "error:" build.log | head -n 80 || true
+            echo "== Last lines =="
+            tail -n 40 build.log || true
+            exit 1
+          fi
+          tail -n 5 build.log
+
+      - name: Package IPA
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/OpenChat.app"
+          test -d "$APP"
+          rm -rf dist
+          mkdir -p dist/Payload
+          cp -R "$APP" dist/Payload/
+          (cd dist && zip -qry OpenChat-iOS.ipa Payload)
+          shasum -a 256 dist/OpenChat-iOS.ipa | awk '{print $1 "  OpenChat-iOS.ipa"}' > dist/OpenChat-iOS.ipa.sha256
+          ls -lh dist
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenChat-iOS-IPA
+          path: |
+            ios/dist/OpenChat-iOS.ipa
+            ios/dist/OpenChat-iOS.ipa.sha256
+          if-no-files-found: error
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-build-log
+          path: ios/build.log
+          if-no-files-found: ignore
+
+      - name: Publish GitHub Release
+        if: github.event_name == 'workflow_dispatch' && inputs.version != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ios-v${{ inputs.version }}
+          name: OpenChat iOS v${{ inputs.version }}
+          body: |
+            Unsigned native iOS build of OpenChat (SwiftUI, no WebView).
+
+            - `OpenChat-iOS.ipa` — unsigned IPA. SideInstaller / SideStore / AltStore signs it with your own Apple ID.
+            - `OpenChat-iOS.ipa.sha256` — SHA-256 checksum.
+
+            Install guide: `docs/IOS-INSTALL.md` in this repository.
+          files: |
+            ios/dist/OpenChat-iOS.ipa
+            ios/dist/OpenChat-iOS.ipa.sha256
+          fail_on_unmatched_files: true
