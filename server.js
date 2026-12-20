@@ -2,7 +2,10 @@ import 'dotenv/config';
 import express from 'express';
 import crypto from 'crypto';
 import fs from 'fs';
+import http from 'http';
+import https from 'https';
 import path from 'path';
+import { ObjectId } from 'mongodb';
 import { fileURLToPath } from 'url';
 import { execFile, spawn } from 'child_process';
 import zlib from 'zlib';
@@ -12,7 +15,7 @@ import {
   scheduleDataFileSync, uploadMissingDataFiles, flushMongoSync, closeMongoSync,
   restoreBinaryFiles, restoreBinaryFile, uploadMissingBinaryFiles, scheduleBinaryFileSync,
   deleteBinaryFile, flushBinarySync,
-  queueEmailOutbox,
+  queueEmailOutbox, getMongoDb, getGridFSBucket,
 } from './mongo-sync.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -405,13 +408,33 @@ app.use((req, res, next) => {
 const AVATAR_DIR = path.join(path.dirname(ACCOUNTS_FILE), 'avatars');
 fs.mkdirSync(AVATAR_DIR, { recursive: true });
 const ATTACHMENT_DIR = path.join(path.dirname(ACCOUNTS_FILE), 'attachments');
+const ATTACHMENT_TMP_DIR = path.join(ATTACHMENT_DIR, '.tmp');
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024 * 1024;
+const MB = 1024 * 1024;
+const TIER1_MAX = 16 * MB;   // 0 B - 16 MB: MongoDB document (BinData)
+const TIER2_MAX = 50 * MB;   // 16 MB - 50 MB: MongoDB GridFS (fs.files / fs.chunks)
+const TIER3_MAX = 200 * MB;  // 50 MB - 200 MB: Catbox.moe
+const GRIDFS_BUCKET = 'fs';
+const ATTACHMENTS_COLLECTION = 'attachments';
+const GOFILE_COLLECTION = 'gofile_links';
+const GOFILE_LINKS_FILE = path.join(path.dirname(ACCOUNTS_FILE), 'gofile-links.json');
+const GOFILE_DUE_MS = 5 * 24 * 60 * 60 * 1000;
 fs.mkdirSync(ATTACHMENT_DIR, { recursive: true });
+fs.mkdirSync(ATTACHMENT_TMP_DIR, { recursive: true });
 function validAttachment(value) {
   if (!value || typeof value !== 'object' || !/^[a-f0-9]{48}$/.test(String(value.id || ''))) return null;
   const id = String(value.id);
-  if (!fs.existsSync(path.join(ATTACHMENT_DIR, id))) return null;
-  return { id, name: String(value.name || 'attachment').slice(0, 240), size: Math.max(0, Number(value.size) || 0), type: String(value.type || 'application/octet-stream').slice(0, 120), url: `/api/attachments/${id}?name=${encodeURIComponent(String(value.name || 'attachment').slice(0, 240))}&type=${encodeURIComponent(String(value.type || 'application/octet-stream').slice(0, 120))}` };
+  const fileExists = fs.existsSync(path.join(ATTACHMENT_DIR, id));
+  const meta = loadAttachmentMeta()[id];
+  if (!fileExists && !meta) return null;
+  const name = String(meta?.name || value.name || 'attachment').slice(0, 240);
+  const type = String(meta?.type || value.type || 'application/octet-stream').slice(0, 120);
+  const size = Math.max(0, Number(meta?.size ?? value.size) || 0);
+  const tier = Number(meta?.tier) || 1;
+  const url = meta?.url || `/api/attachments/${id}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`;
+  const out = { id, name, size, type, url, tier };
+  if (tier === 4) { out.provider = 'gofile'; out.downloadPage = url; }
+  return out;
 }
 // Wait for the MongoDB copy before confirming an attachment upload, so a
 // Render restart right after the upload cannot lose the file.
@@ -440,6 +463,9 @@ function rememberAttachment(id, meta) {
     all[id] = {
       name: String(meta.name || 'attachment').slice(0, 240),
       type: String(meta.type || 'application/octet-stream').slice(0, 120),
+      size: Math.max(0, Number(meta.size) || 0),
+      tier: Number(meta.tier) || 1,
+      url: typeof meta.url === 'string' && meta.url ? meta.url : null,
       ownerId: meta.ownerId || null,
       createdAt: Number(meta.createdAt) || Date.now(),
     };
@@ -532,13 +558,191 @@ app.post('/api/giphy/send', giphySendRateLimit, express.json({ limit: '4kb' }), 
     fs.writeFileSync(attFile, buf, { mode: 0o600, flag: 'wx' });
     await waitForBinarySync(scheduleBinaryFileSync(attFile));
     const name = `giphy-${gif.id}.gif`;
-    rememberAttachment(attId, { name, type: 'image/gif', ownerId: me.id, createdAt: Date.now() });
-    res.json({ success: true, attachment: { id: attId, name, size: buf.length, type: 'image/gif', url: attachmentUrl(attId, name, 'image/gif') } });
+    rememberAttachment(attId, { name, type: 'image/gif', size: buf.length, tier: 1, ownerId: me.id, createdAt: Date.now(), url: attachmentUrl(attId, name, 'image/gif') });
+    res.json({ success: true, attachment: { id: attId, name, size: buf.length, type: 'image/gif', url: attachmentUrl(attId, name, 'image/gif'), tier: 1 } });
   } catch {
     res.status(502).json({ success: false, message: 'Giphy is not available right now.' });
   }
 });
-// Stream attachment bytes directly to disk; never buffer multi-gigabyte uploads.
+// ---------- 4-tier attachment storage helpers ----------
+// Stream low-memory multipart uploads from a temp file to an external host.
+function waitForHttpDrain(req) {
+  return new Promise((resolve, reject) => {
+    const onDrain = () => { req.off('error', onError); req.off('close', onClose); resolve(); };
+    const onError = (err) => { req.off('drain', onDrain); req.off('close', onClose); reject(err); };
+    const onClose = () => { req.off('drain', onDrain); req.off('error', onError); reject(new Error('Upload stream closed early.')); };
+    req.once('drain', onDrain);
+    req.once('error', onError);
+    req.once('close', onClose);
+  });
+}
+function uploadFileMultipart(uploadUrl, file, filename, type, fields = {}, fieldName = 'file') {
+  return new Promise((resolve, reject) => {
+    let fileSize;
+    try { fileSize = fs.statSync(file).size; } catch (err) { reject(err); return; }
+    let u;
+    try { u = new URL(uploadUrl); } catch (err) { reject(err); return; }
+    const boundary = `----OpenChat${crypto.randomBytes(16).toString('hex')}`;
+    const safeName = String(filename || 'file').replace(/["\r\n]/g, '_').slice(0, 200);
+    const head = [];
+    for (const [key, value] of Object.entries(fields)) {
+      head.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`));
+    }
+    head.push(Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${fieldName}"; filename="${safeName}"\r\nContent-Type: ${type || 'application/octet-stream'}\r\n\r\n`));
+    const tail = Buffer.from(`\r\n--${boundary}--\r\n`);
+    const contentLength = head.reduce((n, b) => n + b.length, 0) + fileSize + tail.length;
+    const mod = u.protocol === 'http:' ? http : https;
+    const req = mod.request(u, {
+      method: 'POST',
+      headers: {
+        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+        'Content-Length': String(contentLength),
+        'Accept': 'application/json, text/plain, */*',
+        'User-Agent': 'OpenChat/2.0 (+https://openchat-pjym.onrender.com)',
+      },
+      timeout: 30 * 60 * 1000,
+    }, (res) => {
+      const chunks = [];
+      let total = 0;
+      res.on('data', (chunk) => {
+        total += chunk.length;
+        if (total <= 512 * 1024) chunks.push(chunk);
+      });
+      res.on('end', () => resolve({ status: res.statusCode || 0, body: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('Upload to file host timed out.')));
+    req.on('error', reject);
+    (async () => {
+      try {
+        for (const part of head) { if (!req.write(part)) await waitForHttpDrain(req); }
+        const src = fs.createReadStream(file);
+        for await (const chunk of src) { if (!req.write(chunk)) await waitForHttpDrain(req); }
+        req.end(tail);
+      } catch (err) {
+        req.destroy(err);
+      }
+    })();
+  });
+}
+function gridFsUploadFile(bucket, file, filename, metadata) {
+  return new Promise((resolve, reject) => {
+    const src = fs.createReadStream(file);
+    const dst = bucket.openUploadStream(filename, { metadata });
+    let done = false;
+    const fail = (err) => {
+      if (done) return;
+      done = true;
+      src.destroy();
+      try { dst.abort(); } catch {}
+      reject(err);
+    };
+    src.on('error', fail);
+    dst.on('error', fail);
+    dst.on('finish', () => { if (!done) { done = true; resolve(dst.id); } });
+    src.pipe(dst);
+  });
+}
+function loadGofileLinks() {
+  try {
+    const data = readJson(GOFILE_LINKS_FILE, {});
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+  } catch { return {}; }
+}
+async function getAttachmentRecord(id) {
+  const db = getMongoDb();
+  if (db) {
+    try {
+      const doc = await db.collection(ATTACHMENTS_COLLECTION).findOne({ _id: id });
+      if (doc) return doc;
+    } catch {}
+  }
+  const meta = loadAttachmentMeta()[id];
+  if (meta) return { _id: id, ...meta, tier: Number(meta.tier) || 1, url: meta.url || attachmentUrl(id, meta.name || 'attachment', meta.type || 'application/octet-stream') };
+  return null;
+}
+async function storeUploadedAttachment({ id, tmpFile, size, name, type, ownerId }) {
+  const base = { _id: id, name, type, size, ownerId, createdAt: new Date() };
+  const db = getMongoDb();
+  const cols = db ? db.collection(ATTACHMENTS_COLLECTION) : null;
+  const publicUrl = `/api/attachments/${id}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`;
+  let tier = 1;
+  if (size > TIER3_MAX) tier = 4;
+  else if (size > TIER2_MAX) tier = 3;
+  else if (size > TIER1_MAX) tier = 2;
+
+  if (tier === 1) {
+    if (!cols) {
+      const target = path.join(ATTACHMENT_DIR, id);
+      await fs.promises.copyFile(tmpFile, target);
+      await waitForBinarySync(scheduleBinaryFileSync(target));
+      return { id, name, size, type, url: publicUrl, tier: 1 };
+    }
+    const data = await fs.promises.readFile(tmpFile); // at most 16 MB
+    await cols.insertOne({ ...base, tier: 1, data });
+    return { id, name, size, type, url: publicUrl, tier: 1 };
+  }
+
+  if (tier === 2) {
+    const bucket = getGridFSBucket(GRIDFS_BUCKET);
+    if (!cols || !bucket) {
+      // MongoDB is not configured: keep the file on local disk.
+      const target = path.join(ATTACHMENT_DIR, id);
+      await fs.promises.copyFile(tmpFile, target);
+      await waitForBinarySync(scheduleBinaryFileSync(target));
+      return { id, name, size, type, url: publicUrl, tier: 2 };
+    }
+    const gridfsId = await gridFsUploadFile(bucket, tmpFile, `attachments/${id}`, { attachmentId: id, name, type, ownerId });
+    await cols.insertOne({ ...base, tier: 2, gridfsId });
+    const url = `/api/files/gridfs/${id}?name=${encodeURIComponent(name)}&type=${encodeURIComponent(type)}`;
+    return { id, name, size, type, url, tier: 2 };
+  }
+
+  if (tier === 3) {
+    const result = await uploadFileMultipart('https://catbox.moe/user/api.php', tmpFile, name, type, { reqtype: 'fileupload' }, 'file');
+    const link = String(result.body || '').trim();
+    if (result.status < 200 || result.status >= 300 || !/^https:\/\/files\.catbox\.moe\/[A-Za-z0-9._-]+$/i.test(link)) {
+      throw new Error(`Catbox upload failed (HTTP ${result.status}).`);
+    }
+    if (cols) await cols.insertOne({ ...base, tier: 3, provider: 'catbox', url: link });
+    return { id, name, size, type, url: link, tier: 3 };
+  }
+
+  // Tier 4: Gofile guest API. The temp file streams from disk, never memory.
+  const result = await uploadFileMultipart('https://upload.gofile.io/uploadfile', tmpFile, name, type, {}, 'file');
+  let payload = null;
+  try { payload = JSON.parse(result.body || '{}'); } catch {}
+  const data = payload && payload.data && typeof payload.data === 'object' ? payload.data : null;
+  const downloadPage = data ? String(data.downloadPage || '') : '';
+  const fileId = data ? String(data.id || data.fileId || '') : '';
+  const parentFolder = data ? String(data.parentFolder || '') : '';
+  const guestToken = data ? String(data.guestToken || '') : String(payload?.guestToken || '');
+  if (!payload || String(payload.status || '').toLowerCase() !== 'ok' || !downloadPage || !fileId) {
+    throw new Error(`Gofile upload failed (HTTP ${result.status}).`);
+  }
+  const now = new Date();
+  if (cols) await cols.insertOne({ ...base, tier: 4, provider: 'gofile', url: downloadPage, downloadPage, fileId, parentFolder });
+  if (db) {
+    try {
+      await db.collection(GOFILE_COLLECTION).insertOne({
+        _id: id, attachmentId: id, fileId, parentFolder, guestToken, downloadPage,
+        name, type, size, ownerId, uploadedAt: now, lastPingedAt: now,
+      });
+    } catch (err) { console.error('Gofile link save failed:', err?.message || err); }
+  }
+  try {
+    const all = loadGofileLinks();
+    all[id] = {
+      _id: id, attachmentId: id, fileId, parentFolder, guestToken, downloadPage,
+      name, type, size, ownerId, uploadedAt: now.toISOString(), lastPingedAt: now.toISOString(),
+    };
+    writeJson(GOFILE_LINKS_FILE, all);
+  } catch {}
+  return { id, name, size, type, url: downloadPage, downloadPage, tier: 4, provider: 'gofile' };
+}
+
+// Stream attachment bytes to a temp file first, then route by size tier:
+// 0-16 MB -> MongoDB document, 16-50 MB -> GridFS, 50-200 MB -> Catbox, >200 MB -> Gofile.
 app.post('/api/attachments', (req, res, next) => {
   const actor = actorUser(req, res); if (!actor) return;
   const me = actor.account;
@@ -546,8 +750,8 @@ app.post('/api/attachments', (req, res, next) => {
   if (declared > MAX_ATTACHMENT_BYTES) return res.status(413).json({ success: false, message: 'Files must be 5 GB or smaller.' });
   const name = path.basename(String(req.query.name || 'attachment')).replace(/[\r\n\0]/g, '_').slice(0, 240) || 'attachment';
   const id = crypto.randomBytes(24).toString('hex');
-  const file = path.join(ATTACHMENT_DIR, id);
-  const out = fs.createWriteStream(file, { flags: 'wx', mode: 0o600 });
+  const tmpFile = path.join(ATTACHMENT_TMP_DIR, `${id}.upload`);
+  const out = fs.createWriteStream(tmpFile, { flags: 'wx', mode: 0o600 });
   let size = 0, failed = false;
   req.on('data', chunk => {
     size += chunk.length;
@@ -555,11 +759,23 @@ app.post('/api/attachments', (req, res, next) => {
   });
   out.on('error', err => { if (!failed) next(err); });
   out.on('finish', async () => {
-    if (failed) { try { fs.unlinkSync(file); } catch {} return res.status(413).json({ success: false, message: 'Files must be 5 GB or smaller.' }); }
-    const type = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 120);
-    rememberAttachment(id, { name, type, ownerId: me.id, createdAt: Date.now() });
-    await waitForBinarySync(scheduleBinaryFileSync(file));
-    if (!res.headersSent) res.json({ success: true, attachment: { id, name, size, type, url: attachmentUrl(id, name, type) } });
+    try {
+      if (failed) {
+        if (!res.headersSent) res.status(413).json({ success: false, message: 'Files must be 5 GB or smaller.' });
+        return;
+      }
+      const type = String(req.headers['content-type'] || 'application/octet-stream').slice(0, 120);
+      const attachment = await storeUploadedAttachment({ id, tmpFile, size, name, type, ownerId: me.id });
+      rememberAttachment(id, {
+        name, type, size, ownerId: me.id, createdAt: Date.now(), tier: attachment.tier, url: attachment.url,
+      });
+      if (!res.headersSent) res.json({ success: true, attachment });
+    } catch (err) {
+      console.error('Attachment upload failed:', err?.message || err);
+      if (!res.headersSent) res.status(502).json({ success: false, message: 'Upload failed. The file host did not accept the file.' });
+    } finally {
+      try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {}
+    }
   });
   req.pipe(out);
 });
@@ -572,9 +788,11 @@ app.get('/api/attachments', (req, res) => {
   const attachments = Object.entries(meta)
     .filter(([id, item]) => /^[a-f0-9]{48}$/.test(id) && item && item.ownerId === me.id)
     .map(([id, item]) => {
-      let size = 0;
-      try { size = fs.statSync(path.join(ATTACHMENT_DIR, id)).size; } catch { return null; }
-      return { id, name: item.name || 'attachment', size, type: item.type || 'application/octet-stream', url: attachmentUrl(id, item.name || 'attachment', item.type || 'application/octet-stream'), createdAt: item.createdAt || null };
+      let size = Math.max(0, Number(item.size) || 0);
+      try { size = fs.statSync(path.join(ATTACHMENT_DIR, id)).size; } catch {}
+      const name = item.name || 'attachment';
+      const type = item.type || 'application/octet-stream';
+      return { id, name, size, type, tier: Number(item.tier) || 1, url: item.url || attachmentUrl(id, name, type), createdAt: item.createdAt || null };
     })
     .filter(Boolean)
     .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
@@ -586,14 +804,22 @@ app.get('/api/attachments/:id/info', async (req, res) => {
   if (!/^[a-f0-9]{48}$/.test(id)) return res.status(404).json({ success: false, message: 'Attachment not found.' });
   const file = path.join(ATTACHMENT_DIR, id);
   if (!fs.existsSync(file)) await restoreBinaryFile(file);
-  let size;
-  try { size = fs.statSync(file).size; } catch { return res.status(404).json({ success: false, message: 'Attachment not found.' }); }
   const meta = loadAttachmentMeta()[id] || {};
-  const name = String(meta.name || req.query.name || 'attachment').slice(0, 240);
-  const type = String(meta.type || req.query.type || 'application/octet-stream').slice(0, 120);
-  res.json({ success: true, attachment: { id, name, size, type, url: attachmentUrl(id, name, type), createdAt: meta.createdAt || null } });
+  let size;
+  try { size = fs.statSync(file).size; } catch {}
+  let record = null;
+  if (size === undefined) {
+    record = await getAttachmentRecord(id);
+    if (!record) return res.status(404).json({ success: false, message: 'Attachment not found.' });
+    size = Math.max(0, Number(record.size) || 0);
+  }
+  const name = String(meta.name || record?.name || req.query.name || 'attachment').slice(0, 240);
+  const type = String(meta.type || record?.type || req.query.type || 'application/octet-stream').slice(0, 120);
+  const url = meta.url || record?.url || attachmentUrl(id, name, type);
+  const tier = Number(meta.tier || record?.tier) || 1;
+  res.json({ success: true, attachment: { id, name, size, type, url, tier, createdAt: meta.createdAt || record?.createdAt || null } });
 });
-app.delete('/api/attachments/:id', (req, res) => {
+app.delete('/api/attachments/:id', async (req, res) => {
   const actor = actorUser(req, res); if (!actor) return;
   const me = actor.account;
   const id = String(req.params.id || '');
@@ -603,11 +829,29 @@ app.delete('/api/attachments/:id', (req, res) => {
   try { fs.statSync(file); } catch { exists = false; }
   const meta = loadAttachmentMeta();
   const item = meta[id];
-  if (!exists && !item) return res.status(404).json({ success: false, message: 'Attachment not found.' });
-  if (!isAdminAccount(me) && (!item || item.ownerId !== me.id)) return res.status(403).json({ success: false, message: 'You can only delete your own attachments.' });
+  const record = exists && !item ? null : await getAttachmentRecord(id);
+  const ownerId = item?.ownerId || record?.ownerId || null;
+  if (!exists && !item && !record) return res.status(404).json({ success: false, message: 'Attachment not found.' });
+  if (!isAdminAccount(me) && ownerId !== me.id) return res.status(403).json({ success: false, message: 'You can only delete your own attachments.' });
   try { if (exists) fs.unlinkSync(file); } catch {}
   deleteBinaryFile(file);
+  const db = getMongoDb();
+  if (db) {
+    try {
+      const doc = record || await db.collection(ATTACHMENTS_COLLECTION).findOne({ _id: id });
+      if (doc?.gridfsId) {
+        const bucket = getGridFSBucket(GRIDFS_BUCKET);
+        if (bucket) { try { await bucket.delete(new ObjectId(String(doc.gridfsId))); } catch {} }
+      }
+      await db.collection(ATTACHMENTS_COLLECTION).deleteOne({ _id: id });
+      if (doc?.tier === 4) await db.collection(GOFILE_COLLECTION).deleteOne({ _id: id });
+    } catch (err) { console.error('Attachment delete failed:', err?.message || err); }
+  }
   if (item) { delete meta[id]; try { writeJson(ATTACHMENT_META_FILE, meta); } catch {} }
+  try {
+    const links = loadGofileLinks();
+    if (links[id]) { delete links[id]; writeJson(GOFILE_LINKS_FILE, links); }
+  } catch {}
   res.json({ success: true });
 });
 // Single "bytes=a-b" range -> {start,end}, or null when it cannot be satisfied.
@@ -626,16 +870,9 @@ function parseByteRange(header, total) {
   if (!Number.isFinite(start) || !Number.isFinite(end) || start > end || start >= total) return null;
   return { start, end };
 }
-app.get('/api/attachments/:id', async (req, res) => {
-  if (!/^[a-f0-9]{48}$/.test(req.params.id)) return res.status(404).end();
-  const file = path.join(ATTACHMENT_DIR, req.params.id);
-  if (!fs.existsSync(file)) await restoreBinaryFile(file);
-  let total;
-  try { total = fs.statSync(file).size; } catch { return res.status(404).end(); }
-  const name = String(req.query.name || 'attachment').replace(/[\r\n"\\]/g, '_').slice(0, 240);
-  const requestedType = String(req.query.type || 'application/octet-stream').slice(0, 120);
-  const inline = /^(image\/(png|jpeg|gif|webp|avif|bmp)|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+)$/i.test(requestedType);
-  res.setHeader('Content-Type', inline ? requestedType : 'application/octet-stream');
+function setAttachmentHeaders(req, res, name, type, total) {
+  const inline = /^(image\/(png|jpeg|gif|webp|avif|bmp)|video\/[a-z0-9.+-]+|audio\/[a-z0-9.+-]+)$/i.test(type);
+  res.setHeader('Content-Type', inline ? type : 'application/octet-stream');
   res.setHeader('Content-Disposition', `${inline ? 'inline' : 'attachment'}; filename="${name}"`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   // Range support lets the video player seek and start playing before the file has downloaded.
@@ -644,17 +881,169 @@ app.get('/api/attachments/:id', async (req, res) => {
   const rangeHeader = req.headers.range;
   if (rangeHeader && /^bytes=/i.test(rangeHeader) && !rangeHeader.includes(',')) {
     const r = parseByteRange(rangeHeader, total);
-    if (!r) { res.setHeader('Content-Range', `bytes */${total}`); return res.status(416).end(); }
+    if (!r) { res.setHeader('Content-Range', `bytes */${total}`); res.status(416); return null; }
     start = r.start; end = r.end;
     res.status(206);
     res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
   }
   res.setHeader('Content-Length', total ? end - start + 1 : 0);
+  return { start, end };
+}
+async function streamGridfsAttachment(req, res, gridfsId, name, type) {
+  const bucket = getGridFSBucket(GRIDFS_BUCKET);
+  if (!bucket) { res.status(404).end(); return; }
+  let gid;
+  try { gid = gridfsId instanceof ObjectId ? gridfsId : new ObjectId(String(gridfsId)); } catch { res.status(404).end(); return; }
+  let info;
+  try { info = (await bucket.find({ _id: gid }).limit(1).toArray())[0]; } catch {}
+  if (!info) { res.status(404).end(); return; }
+  const total = Number(info.length) || 0;
+  const range = setAttachmentHeaders(req, res, name, type, total);
+  if (!range) return res.end();
   if (req.method === 'HEAD' || !total) return res.end();
-  const stream = fs.createReadStream(file, { start, end });
+  const stream = bucket.openDownloadStream(gid, { start: range.start, end: range.end + 1 });
   stream.on('error', () => res.destroy());
   res.on('close', () => stream.destroy());
   stream.pipe(res);
+}
+app.get('/api/attachments/:id', async (req, res) => {
+  if (!/^[a-f0-9]{48}$/.test(req.params.id)) return res.status(404).end();
+  const id = req.params.id;
+  const name = String(req.query.name || 'attachment').replace(/[\r\n"\\]/g, '_').slice(0, 240);
+  const requestedType = String(req.query.type || 'application/octet-stream').slice(0, 120);
+  const file = path.join(ATTACHMENT_DIR, id);
+  if (!fs.existsSync(file)) await restoreBinaryFile(file);
+  let total = -1;
+  try { total = fs.statSync(file).size; } catch {}
+  if (total >= 0) {
+    const range = setAttachmentHeaders(req, res, name, requestedType, total);
+    if (!range) return res.end();
+    if (req.method === 'HEAD' || !total) return res.end();
+    const stream = fs.createReadStream(file, { start: range.start, end: range.end });
+    stream.on('error', () => res.destroy());
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
+    return;
+  }
+  const record = await getAttachmentRecord(id);
+  if (!record) return res.status(404).end();
+  if (record.tier === 2 && record.gridfsId) {
+    const recName = String(record.name || name).replace(/[\r\n"\\]/g, '_').slice(0, 240);
+    const recType = String(record.type || requestedType).slice(0, 120);
+    return streamGridfsAttachment(req, res, record.gridfsId, recName, recType);
+  }
+  if (record.tier === 1 && record.data) {
+    const buf = Buffer.isBuffer(record.data) ? record.data : Buffer.from(record.data.buffer || record.data);
+    const range = setAttachmentHeaders(req, res, name, requestedType, buf.length);
+    if (!range) return res.end();
+    if (req.method === 'HEAD' || !buf.length) return res.end();
+    return res.end(buf.subarray(range.start, range.end + 1));
+  }
+  if ((record.tier === 3 || record.tier === 4) && record.url) return res.redirect(302, record.url);
+  return res.status(404).end();
+});
+// GridFS streaming endpoint for Tier 2 uploads (16 MB - 50 MB).
+app.get('/api/files/gridfs/:id', async (req, res) => {
+  if (!/^[a-f0-9]{48}$/.test(req.params.id)) return res.status(404).end();
+  const id = req.params.id;
+  const record = await getAttachmentRecord(id);
+  const name = String(req.query.name || record?.name || 'attachment').replace(/[\r\n"\\]/g, '_').slice(0, 240);
+  const type = String(req.query.type || record?.type || 'application/octet-stream').slice(0, 120);
+  if (record && record.tier === 2 && record.gridfsId) return streamGridfsAttachment(req, res, record.gridfsId, name, type);
+  const bucket = getGridFSBucket(GRIDFS_BUCKET);
+  if (!bucket) return res.status(404).end();
+  try {
+    const docs = await bucket.find({ filename: `attachments/${id}` }).sort({ uploadDate: -1 }).limit(1).toArray();
+    if (docs[0]) return streamGridfsAttachment(req, res, docs[0]._id, name, type);
+  } catch {}
+  return res.status(404).end();
+});
+// ---------- Gofile keep-alive worker API (ADMIN_SECRET protected) ----------
+function gofileAdminSecretOk(req) {
+  const secret = String(process.env.ADMIN_SECRET || '').trim();
+  if (!secret) return false;
+  let given = '';
+  for (const h of ['admin_secret', 'admin-secret', 'x-admin-secret']) {
+    if (req.headers[h]) { given = String(req.headers[h]).trim(); break; }
+  }
+  if (!given) given = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
+  if (!given || given.length !== secret.length) return false;
+  try { return crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret)); } catch { return false; }
+}
+function requireGofileAdmin(req, res) {
+  if (!String(process.env.ADMIN_SECRET || '').trim()) {
+    res.status(503).json({ success: false, message: 'ADMIN_SECRET is not configured on the server.' });
+    return false;
+  }
+  if (!gofileAdminSecretOk(req)) {
+    res.status(401).json({ success: false, message: 'Unauthorized.' });
+    return false;
+  }
+  return true;
+}
+function gofilePublic(doc) {
+  return {
+    id: String(doc._id ?? doc.id ?? ''),
+    fileId: doc.fileId || '',
+    parentFolder: doc.parentFolder || '',
+    guestToken: doc.guestToken || '',
+    downloadPage: doc.downloadPage || '',
+    name: doc.name || 'attachment',
+    type: doc.type || 'application/octet-stream',
+    size: Number(doc.size) || 0,
+    uploadedAt: doc.uploadedAt || null,
+    lastPingedAt: doc.lastPingedAt || null,
+  };
+}
+app.get('/api/gofile/due', async (req, res) => {
+  if (!requireGofileAdmin(req, res)) return;
+  const cutoff = Date.now() - GOFILE_DUE_MS;
+  const byId = new Map();
+  const db = getMongoDb();
+  if (db) {
+    try {
+      const docs = await db.collection(GOFILE_COLLECTION).find({
+        $or: [
+          { lastPingedAt: { $lt: new Date(cutoff) } },
+          { lastPingedAt: null },
+          { lastPingedAt: { $exists: false } },
+        ],
+      }).toArray();
+      for (const doc of docs) byId.set(String(doc._id), gofilePublic(doc));
+    } catch (err) { console.error('Gofile due query failed:', err?.message || err); }
+  }
+  for (const [key, doc] of Object.entries(loadGofileLinks())) {
+    if (!doc || typeof doc !== 'object' || byId.has(key)) continue;
+    const lp = doc.lastPingedAt ? new Date(doc.lastPingedAt).getTime() : 0;
+    if (!Number.isFinite(lp) || lp < cutoff) byId.set(key, gofilePublic({ ...doc, _id: key }));
+  }
+  const due = [...byId.values()];
+  res.json({ success: true, due, links: due, count: due.length });
+});
+app.post('/api/gofile/pinged/:id', async (req, res) => {
+  if (!requireGofileAdmin(req, res)) return;
+  const id = String(req.params.id || '').trim();
+  if (!id || id.length > 100 || !/^[A-Za-z0-9._:-]+$/.test(id)) return res.status(400).json({ success: false, message: 'Bad link id.' });
+  const now = new Date();
+  let updated = false;
+  const db = getMongoDb();
+  if (db) {
+    try {
+      const r = await db.collection(GOFILE_COLLECTION).updateOne({ _id: id }, { $set: { lastPingedAt: now, updatedAt: now } });
+      if (r.matchedCount) updated = true;
+      else {
+        const r2 = await db.collection(GOFILE_COLLECTION).updateOne({ fileId: id }, { $set: { lastPingedAt: now, updatedAt: now } });
+        if (r2.matchedCount) updated = true;
+      }
+    } catch (err) { console.error('Gofile ping update failed:', err?.message || err); }
+  }
+  try {
+    const all = loadGofileLinks();
+    let key = all[id] ? id : Object.keys(all).find(k => all[k]?.fileId === id);
+    if (key) { all[key].lastPingedAt = now.toISOString(); all[key].updatedAt = now.toISOString(); writeJson(GOFILE_LINKS_FILE, all); updated = true; }
+  } catch {}
+  if (!updated) return res.status(404).json({ success: false, message: 'Gofile link not found.' });
+  res.json({ success: true, id, lastPingedAt: now.toISOString() });
 });
 // Image uploads are bounded separately; all other JSON bodies stay small.
 app.use('/api/account/avatar', express.json({ limit: '700kb' }));
@@ -4788,7 +5177,7 @@ app.use((err, req, res, _next) => {
 
 if (mongoConfigured()) {
   try {
-    const syncDataFiles = [...SEED_DATA_FILES, 'attachments-meta.json', 'chat_owner_log.txt'];
+    const syncDataFiles = [...SEED_DATA_FILES, 'attachments-meta.json', 'gofile-links.json', 'chat_owner_log.txt'];
     const syncBinaryDirs = ['avatars', 'attachments', 'bug-report-images'];
     if (await initMongoSync(path.dirname(ACCOUNTS_FILE), syncDataFiles, syncBinaryDirs)) {
       const restored = await restoreDataFiles();

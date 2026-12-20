@@ -16,6 +16,7 @@ __pycache__/
 /avatars/
 
 /attachments-meta.json
+/gofile-links.json
 /bug-hunters.json
 /bug-hunter-requests.json
 /bug-reports.json

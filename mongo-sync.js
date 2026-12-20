@@ -21,6 +21,7 @@ let activeDb = null;
 let collection = null;
 let bucket = null;
 let connected = false;
+const extraBuckets = new Map();
 const pending = new Map();
 const active = new Map();
 const lastUploaded = new Map();
@@ -114,6 +115,23 @@ export async function initMongoSync(dir, dataFileNames = [], binaryDirectoryName
 
 export function mongoBinaryReady() {
   return connected && !!bucket;
+}
+
+// Shared database handle for feature collections (attachments, gofile_links).
+export function getMongoDb() {
+  return connected && activeDb ? activeDb : null;
+}
+
+// Named GridFS bucket. The default "fs" bucket stores Tier 2 uploads
+// (16 MB - 50 MB) as fs.files / fs.chunks documents.
+export function getGridFSBucket(bucketName = 'fs') {
+  if (!connected || !activeDb) return null;
+  let b = extraBuckets.get(bucketName);
+  if (!b) {
+    b = new GridFSBucket(activeDb, { bucketName });
+    extraBuckets.set(bucketName, b);
+  }
+  return b;
 }
 
 function validBinaryKey(key) {
@@ -470,6 +488,7 @@ export async function closeMongoSync() {
   collection = null;
   bucket = null;
   connected = false;
+  extraBuckets.clear();
   if (oldClient) {
     try { await oldClient.close(); } catch {}
   }
